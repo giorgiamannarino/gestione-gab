@@ -58,6 +58,7 @@
 
   <details>
     <summary>Il Piano di inizio mese</summary>
+    <p><strong>Check di inizio mese</strong>: prima che arrivi lo stipendio il Piano chiede quanto sarà e i saldi residui dei pocket Revolut. Mostra subito l'anteprima dell'eccedenza (50% ETF, 50% fondo pensione) e il bonifico verso Revolut, già tolti i residui dei pocket con ricarica o tetto: "Fai bonifico a Revolut di X invece di Y perché hai già Z residui nei Pocket". Se un saldo scritto è diverso da quello dell'app, alla registrazione dello stipendio viene allineato con una rettifica.</p>
     <p>Quando arriva lo stipendio lo scrivi nel Piano. L'app registra l'entrata su {main} e, da soli, gli spostamenti <strong>automatici</strong>. Poi ti mostra una checklist: spuntando una voce registri il giroconto.</p>
     <p>Ogni spostamento ha una <strong>modalità</strong>:</p>
     <ul>
@@ -65,16 +66,18 @@
       <li><strong>Ricarica</strong>: sposta solo quanto manca rispetto a quello che è rimasto sul pocket prima dello stipendio. Se basta già: "già a posto".</li>
       <li><strong>Riserva</strong>: se nel periodo prima non è stato preso nulla sposta metà; se è stato preso meno dell'importo reintegra quanto preso più un extra; altrimenti reintegra quanto preso.</li>
     </ul>
+    <p>Uno spostamento può avere un <strong>tetto massimo</strong> del pocket (es. tetto 1.000 €, rata 100 €). Si guarda quanto manca al tetto (Δ = tetto − saldo prima dello stipendio): se il tetto è raggiunto il versamento è sospeso; se manca meno della rata si sposta solo la differenza (saldo 930 → 70 €); altrimenti la rata piena (saldo 650 → 100 € per 3 mesi, poi 50 €).</p>
     {#if allocations.length}
       <p>Le tue voci:</p>
       <ul class="values">
         {#each allocations as r (r.id)}
-          <li>{r.name}: {eur(recurringAmount(r, app.data.recurring, app.data.pockets))} → {pName(r.toPocketId)} · {modeText(r.mode)}{r.mode === 'reserve' ? ` (extra ${eur(r.reserveExtra ?? 10000)})` : ''}{r.auto ? ' · automatico' : ''}</li>
+          <li>{r.name}: {eur(recurringAmount(r, app.data.recurring, app.data.pockets))} → {pName(r.toPocketId)} · {modeText(r.mode)}{r.mode === 'reserve' ? ` (extra ${eur(r.reserveExtra ?? 10000)})` : ''}{r.cap !== undefined ? ` · tetto ${eur(r.cap)}` : ''}{r.auto ? ' · automatico' : ''}</li>
         {/each}
       </ul>
     {/if}
-    <p><strong>Puoi mettere da parte</strong> = stipendio − fissi e pocket − la parte di margine di sicurezza{st.safetyMargin ? ` (${eur(st.safetyMargin)})` : ''} non già coperta. Viene proposto come giroconto verso {reserve}.</p>
-    <p>Quello che era rimasto su {main} prima dello stipendio conta per il margine: con margine 50 € e 20 € rimasti, dallo stipendio se ne tengono solo 30. Se ne erano rimasti 60, 50 restano come margine e i 10 in più li puoi aggiungere al risparmio.</p>
+    <p><strong>Eccedenza</strong> = stipendio − (versamenti nei pocket + uscite fisse + la parte del margine rata bollette{st.safetyMargin ? ` (${eur(st.safetyMargin)})` : ''} non già coperta). Il <strong>margine rata bollette</strong> resta sempre su {main} per gli addebiti diretti SDD (es. bollette ENI).</p>
+    <p>Se l'eccedenza è positiva si divide a metà: il <strong>50% va in ETF</strong> (acquisto extra oltre al PAC, giroconto verso {app.etfPocket?.name ?? 'il pocket scelto'}) e il <strong>50% va al fondo pensione</strong>: resta su {main} e si somma mese dopo mese nel contatore "Versamento aggiuntivo di dicembre". A dicembre fai il versamento volontario e lo segni con un tocco: il contatore riparte da zero.</p>
+    <p>Quello che era rimasto su {main} prima dello stipendio (tolte le quote per il fondo pensione) conta per il margine: con margine 50 € e 20 € rimasti, dallo stipendio se ne tengono solo 30. Se ne erano rimasti 60, 50 restano come margine e i 10 in più li puoi aggiungere al risparmio ({reserve}).</p>
     <p>Abbonamenti: l'importo si calcola da solo sommando gli addebiti del pocket più i loro arrotondamenti, così non va mai in rosso.</p>
   </details>
 

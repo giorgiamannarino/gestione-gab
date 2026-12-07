@@ -7,7 +7,7 @@ import { addDays, monthName, today, periodOf, shiftPeriod, type Period } from '.
 import { formatCents } from '../domain/money';
 import { buildAdjustment, buildEntry, type Ctx, type EntryInput } from '../domain/transactions';
 import { DEFAULT_SETTINGS, type AppData, type Deadline, type Id, type Recurring, type Settings, type Transaction } from '../domain/types';
-import { buildPlan, coveredDeadlines, type PlanLine } from '../domain/plan';
+import { buildPlan, coveredDeadlines, splitSurplus, type PlanLine } from '../domain/plan';
 import { daysBetween, deadlineInstalment, nextYear } from '../domain/planning';
 import { addMonths, billAvailable, billExpectedIn, billReferencePeriod, splitBill } from '../domain/stats';
 import {
@@ -524,12 +524,18 @@ class AppStore {
     return line.covers?.length && manualAmount < line.amount ? 'partial' : 'manual';
   }
 
-  planFor(salary: number) {
+  /**
+   * Piano del periodo. `balancesNow`: saldi dei pocket scritti a mano nel check di inizio mese,
+   * al posto di quelli dell'app (solo prima dello stipendio).
+   */
+  planFor(salary: number, balancesNow?: Map<Id, number>) {
     const main = this.mainPocket;
     const salaryTx = this.salaryTx;
     // Saldi prima dello stipendio: stabili anche mentre si spuntano le voci della checklist.
-    const before = salaryTx ? this.balancesBeforeTx(salaryTx) : this.balances;
-    const leftover = main ? (before.get(main.id) ?? 0) : 0;
+    const known = salaryTx ? this.balancesBeforeTx(salaryTx) : this.balances;
+    const before = balancesNow ? new Map([...known, ...balancesNow]) : known;
+    // Le quote per il fondo pensione restano sul conto principale ma non sono avanzo.
+    const leftover = main ? (before.get(main.id) ?? 0) - this.pensionHeldBefore(salaryTx) : 0;
     // Uscite di ogni pocket nel periodo precedente (spese, arrotondamenti, giroconti; non le rettifiche).
     const prev = shiftPeriod(this.period, -1, this.data.settings.salaryDay);
     const takenPrev = new Map<Id, number>();
@@ -548,32 +554,154 @@ class AppStore {
     return balances(this.data.pockets, this.data.transactions.filter((t) => t.date < tx.date || (t.date === tx.date && t.createdAt < tx.createdAt)));
   }
 
-  /** Registra lo stipendio e gli spostamenti automatici (FP, PAC). */
-  async registerSalary(amount: number, date: string): Promise<void> {
+  /**
+   * Registra lo stipendio e gli spostamenti automatici (FP, PAC). `realBalances`: saldi residui
+   * scritti nel check di inizio mese; se diversi da quelli dell'app si allineano prima con una rettifica.
+   */
+  async registerSalary(amount: number, date: string, realBalances?: Map<Id, number>): Promise<void> {
     const main = this.mainPocket;
     if (!main) return;
     const key = this.period.key;
     const db = this.db!;
     const ctx = this.ctx();
+    const adjCategory = this.data.categories.find((c) => c.system === 'adjustment')?.id;
+    const adjustments = [...(realBalances ?? [])]
+      .map(([id, value]) => buildAdjustment(id, this.balances.get(id) ?? 0, value, date, ctx, adjCategory))
+      .filter((t): t is Transaction => !!t);
     const txs: Transaction[] = [
+      ...adjustments,
       buildEntry({ kind: 'income', date, amount, toPocketId: main.id, description: 'Stipendio', categoryId: this.data.settings.salaryCategoryId, source: 'plan', autoKey: `salary:${key}` }, ctx),
     ];
-    const plan = this.planFor(amount);
+    const plan = this.planFor(amount, realBalances);
     for (const l of plan.auto) {
       if (!l.toPocketId || l.amount <= 0) continue;
       txs.push(buildEntry({ kind: 'transfer', date, amount: l.amount, fromPocketId: l.fromPocketId, splits: [{ pocketId: l.toPocketId, amount: l.amount }], description: l.name, categoryId: 'sys-transfer', source: 'plan', autoKey: `plan:${l.recurringId}:${key}`, deadlines: coveredDeadlines(l) }, ctx));
     }
-    // Garantisce l'ordine: stipendio prima degli spostamenti.
+    // Garantisce l'ordine: rettifiche, poi stipendio, poi spostamenti.
     txs.forEach((t, i) => (t.createdAt += i));
     await putTransactions(db, txs);
     await this.reload();
-    showToast(`Stipendio di ${formatCents(amount)} registrato`, {
+    const aligned = adjustments.length ? ` e ${adjustments.length === 1 ? '1 saldo allineato' : `${adjustments.length} saldi allineati`}` : '';
+    showToast(`Stipendio di ${formatCents(amount)} registrato${aligned}`, {
       tone: 'success',
       undo: async () => {
         for (const t of txs) await deleteTransaction(db, t.id);
         await this.reload();
       },
     });
+  }
+
+  // ── Eccedenza: 50% acquisto extra ETF, 50% fondo pensione ──
+
+  private investmentNamed(re: RegExp) {
+    return this.activePockets.find((p) => p.role === 'investment' && re.test(p.name));
+  }
+
+  /** Dove va la metà ETF dell'eccedenza: quello scelto, un investimento PAC/ETF, altrimenti i risparmi. */
+  get etfPocket() {
+    const id = this.data.settings.surplusEtfPocketId;
+    return (id && this.activePockets.find((p) => p.id === id)) || this.investmentNamed(/\b(pac|etf)\b|accumulo/i) || this.savingsTarget;
+  }
+
+  /** Fondo pensione del versamento aggiuntivo di dicembre: quello scelto, o un investimento "pensione". */
+  get pensionPocket() {
+    const id = this.data.settings.pensionPocketId;
+    return (id && this.activePockets.find((p) => p.id === id)) || this.investmentNamed(/pension|allianz|\bfp\b/i);
+  }
+
+  /** Versamenti aggiuntivi al fondo pensione registrati dal Piano. */
+  get pensionPayments(): Transaction[] {
+    return this.data.transactions.filter((t) => t.autoKey?.startsWith('pension-pay:'));
+  }
+
+  /**
+   * Contatore di fine anno: quote per il fondo pensione accantonate sul conto principale
+   * mese dopo mese, meno i versamenti aggiuntivi già fatti. `held` = pronto da versare.
+   */
+  get pensionFund() {
+    const accruals = Object.entries(this.data.settings.pensionAccruals ?? {})
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([period, amount]) => ({ period, amount }));
+    const accrued = accruals.reduce((a, x) => a + x.amount, 0);
+    const paid = this.pensionPayments.reduce((a, t) => a + paidIn(t), 0);
+    // Quote dopo l'ultimo versamento: quelle che compongono l'importo pronto da versare.
+    const last = this.pensionPayments.map((t) => t.date).sort().at(-1);
+    const lastKey = last ? periodOf(last, this.data.settings.salaryDay).key : '';
+    const pending = accruals.filter((x) => x.period > lastKey);
+    return { accruals, pending, accrued, paid, held: Math.max(0, accrued - paid) };
+  }
+
+  /** Quote per il fondo pensione sul conto principale subito prima dello stipendio del periodo. */
+  private pensionHeldBefore(salaryTx?: Transaction): number {
+    const accrued = Object.entries(this.data.settings.pensionAccruals ?? {})
+      .filter(([k]) => k < this.period.key)
+      .reduce((a, [, v]) => a + v, 0);
+    const paid = this.pensionPayments
+      .filter((t) => !salaryTx || t.date < salaryTx.date || (t.date === salaryTx.date && t.createdAt < salaryTx.createdAt))
+      .reduce((a, t) => a + paidIn(t), 0);
+    return Math.max(0, accrued - paid);
+  }
+
+  /** Eccedenza del periodo già ripartita (con il giroconto ETF o la quota per il fondo pensione). */
+  get surplusDone(): boolean {
+    const key = this.period.key;
+    return this.data.settings.pensionAccruals?.[key] !== undefined || !!this.txByKey(`plan:save:${key}`);
+  }
+
+  /**
+   * Ripartisce l'eccedenza: metà spostata sul pocket ETF (acquisto extra oltre al PAC),
+   * metà lasciata sul conto principale e contata per il versamento al fondo pensione di dicembre.
+   */
+  async registerSurplus(total: number, date: string): Promise<void> {
+    const main = this.mainPocket;
+    const etfPocket = this.etfPocket;
+    if (!main || total <= 0 || this.surplusDone) return;
+    const key = this.period.key;
+    const db = this.db!;
+    const { etf, pension } = splitSurplus(total);
+    const txs = etf > 0 && etfPocket
+      ? [buildEntry({ kind: 'transfer', date, amount: etf, fromPocketId: main.id, splits: [{ pocketId: etfPocket.id, amount: etf }], description: 'Eccedenza: acquisto extra ETF', categoryId: 'sys-transfer', source: 'plan', autoKey: `plan:save:${key}` }, this.ctx())]
+      : [];
+    const before = $state.snapshot(this.data.settings) as Settings;
+    await putTransactions(db, txs);
+    await saveSettings(db, { ...before, pensionAccruals: { ...(before.pensionAccruals ?? {}), [key]: pension } });
+    await this.reload();
+    showToast(`Eccedenza ripartita: ${formatCents(etf)} ETF, ${formatCents(pension)} fondo pensione`, {
+      tone: 'success',
+      undo: async () => {
+        for (const t of txs) await deleteTransaction(db, t.id);
+        await saveSettings(db, before);
+        await this.reload();
+      },
+    });
+  }
+
+  /** Annulla la ripartizione del periodo: toglie il giroconto ETF e la quota per il fondo pensione. */
+  async undoSurplus(): Promise<void> {
+    const key = this.period.key;
+    const db = this.db!;
+    const tx = this.txByKey(`plan:save:${key}`);
+    const removed = tx ? await deleteTransaction(db, tx.id) : [];
+    const before = $state.snapshot(this.data.settings) as Settings;
+    const { [key]: _drop, ...rest } = before.pensionAccruals ?? {};
+    await saveSettings(db, { ...before, pensionAccruals: rest });
+    await this.reload();
+    showToast('Ripartizione annullata', {
+      undo: async () => {
+        if (removed.length) await restoreTransactions(db, removed);
+        await saveSettings(db, before);
+        await this.reload();
+      },
+    });
+  }
+
+  /** Versamento aggiuntivo di dicembre: giroconto di tutto l'accantonato dal conto principale al fondo pensione. */
+  async payPension(date: string): Promise<void> {
+    const main = this.mainPocket;
+    const to = this.pensionPocket;
+    const amount = this.pensionFund.held;
+    if (!main || !to || amount <= 0) return;
+    await this.saveEntry({ kind: 'transfer', date, amount, fromPocketId: main.id, splits: [{ pocketId: to.id, amount }], description: 'Versamento aggiuntivo fondo pensione', categoryId: 'sys-transfer', source: 'plan', autoKey: `pension-pay:${date}:${Date.now()}` });
   }
 
   /** Spunta/de-spunta una voce della checklist: registra o elimina il giroconto. */
@@ -649,6 +777,11 @@ class AppStore {
     location.hash = '';
     location.reload();
   }
+}
+
+/** Quanto è entrato con un giroconto (la sua gamba positiva). */
+function paidIn(t: Transaction): number {
+  return t.legs.find((l) => l.amount > 0)?.amount ?? 0;
 }
 
 export const app = new AppStore();

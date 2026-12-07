@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { balances, balanceSeries, sumBalances } from '../../src/lib/domain/balances';
 import { periodLabel, periodOf, shiftPeriod } from '../../src/lib/domain/dates';
-import { buildPlan, coveredDeadlines, forecastAllocation, recurringAmount, splitMargin } from '../../src/lib/domain/plan';
+import { buildPlan, capAmount, coveredDeadlines, forecastAllocation, recurringAmount, splitMargin, splitSurplus } from '../../src/lib/domain/plan';
 import { addMonths, billAvailable, billExpectedIn, billReferencePeriod, billShortfall, budgetSpent, dailySpending, dueDebits, pocketPeriodStats, spendingByCategory, splitBill, totalSpending } from '../../src/lib/domain/stats';
 import { buildAdjustment, buildEntry, roundupPreview, roundupTxFor } from '../../src/lib/domain/transactions';
 import { ctx, pockets, recurring, tx } from './fixtures';
@@ -261,6 +261,63 @@ describe('piano di inizio mese', () => {
   it('ignora le voci disattivate', () => {
     const rec = recurring.map((r) => (r.id === 'c' ? { ...r, active: false } : r));
     expect(buildPlan({ salary: 234500, recurring: rec, pockets, mainPocketId: 'main', safetyMargin: 0, leftover: 0 }).saveable).toBe(114196);
+  });
+
+  describe('tetto massimo del pocket (tetto 1.000 €, rata 100 €)', () => {
+    it('Δ ≤ 0 → sospeso; 0 < Δ < rata → solo Δ; Δ ≥ rata → rata piena', () => {
+      expect(capAmount(10000, 100000, 100000)).toBe(0);
+      expect(capAmount(10000, 100000, 120000)).toBe(0);
+      expect(capAmount(10000, 100000, 93000)).toBe(7000);
+      expect(capAmount(10000, 100000, 65000)).toBe(10000);
+    });
+
+    it('saldo 650 → 100 € per 3 mesi, 50 € il 4° mese, poi sospeso', () => {
+      let balance = 65000;
+      const moves: number[] = [];
+      for (let i = 0; i < 5; i++) {
+        const a = capAmount(10000, 100000, balance);
+        moves.push(a);
+        balance += a;
+      }
+      expect(moves).toEqual([10000, 10000, 10000, 5000, 0]);
+    });
+
+    it("nel piano: si sposta solo quanto manca al tetto e il resto va nell'eccedenza", () => {
+      const rec = recurring.map((r) => (r.id === 'l' ? { ...r, cap: 20000 } : r));
+      const p = buildPlan({ salary: 234500, recurring: rec, pockets, mainPocketId: 'main', safetyMargin: 0, leftover: 0, balancesBefore: new Map([['love', 18000]]) });
+      const l = p.revolut.find((x) => x.recurringId === 'l')!;
+      expect(l).toMatchObject({ amount: 2000, full: 5000, cap: 20000, capBalance: 18000 });
+      expect(p.saveable).toBe(99196 + 3000);
+      expect(p.revolutFull - p.revolutTotal).toBe(3000);
+    });
+
+    it('senza saldi il tetto non si applica', () => {
+      const rec = recurring.map((r) => (r.id === 'l' ? { ...r, cap: 20000 } : r));
+      const p = buildPlan({ salary: 234500, recurring: rec, pockets, mainPocketId: 'main', safetyMargin: 0, leftover: 0 });
+      expect(p.revolut.find((x) => x.recurringId === 'l')!.amount).toBe(5000);
+    });
+
+    it('previsione nella pagina del pocket', () => {
+      const r = { ...recurring.find((x) => x.id === 'l')!, cap: 20000 };
+      expect(forecastAllocation(r, recurring, pockets, 19000, 0).amount).toBe(1000);
+      expect(forecastAllocation(r, recurring, pockets, 25000, 0).amount).toBe(0);
+    });
+  });
+
+  it('bonifico verso Revolut: X invece di Y, tolti i residui delle ricariche', () => {
+    const rec = recurring.map((r) => (r.id === 'h' ? { ...r, mode: 'topUp' as const } : r));
+    const p = buildPlan({ salary: 234500, recurring: rec, pockets, mainPocketId: 'main', safetyMargin: 0, leftover: 0, balancesBefore: new Map([['home', 2000]]) });
+    expect(p.revolutFull).toBe(93700); // Y: come se i pocket fossero vuoti
+    expect(p.revolutTotal).toBe(91700); // X
+    expect(p.revolutResidual).toBe(2000); // Z
+    expect(p.saveable).toBe(99196 + 2000); // W in più nell'eccedenza
+  });
+
+  it('eccedenza divisa 50% ETF / 50% fondo pensione', () => {
+    expect(splitSurplus(99196)).toEqual({ etf: 49598, pension: 49598 });
+    expect(splitSurplus(101)).toEqual({ etf: 51, pension: 50 });
+    expect(splitSurplus(0)).toEqual({ etf: 0, pension: 0 });
+    expect(splitSurplus(-500)).toEqual({ etf: 0, pension: 0 });
   });
 });
 

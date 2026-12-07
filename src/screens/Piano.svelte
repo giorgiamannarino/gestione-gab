@@ -5,7 +5,7 @@
   import { euroInputError, formatCents, parseEuroInput } from '../lib/domain/money';
   import { monthName, periodLabel } from '../lib/domain/dates';
   import type { Id } from '../lib/domain/types';
-  import type { PlanLine } from '../lib/domain/plan';
+  import { splitSurplus, type Plan, type PlanLine } from '../lib/domain/plan';
   import { billShortfall } from '../lib/domain/stats';
   import { color, icon } from '../lib/ui/icons';
   import { privacy } from '../lib/ui/privacy.svelte';
@@ -57,7 +57,6 @@
   // Vuoto = la proposta.
   const savingError = $derived(euroInputError(savingInput, { optional: true }));
   const saveAmount = $derived(savingError ? 0 : (parseEuroInput(savingInput) ?? proposal));
-  const savedTx = $derived(app.txByKey(`plan:save:${key}`));
   const leftoverTx = $derived(app.txByKey(`plan:leftover:${key}`));
   const checklistDone = $derived([...plan.revolut, ...plan.others, ...plan.deadlines].every((l) => done(l.recurringId)));
   // Voce aperta con la pressione prolungata: si tiene l'id, così dopo una spunta si vede la voce aggiornata.
@@ -65,16 +64,47 @@
   const detail = $derived(detailId ? ([...plan.auto, ...plan.revolut, ...plan.others, ...plan.deadlines].find((l) => l.recurringId === detailId) ?? null) : null);
   const eur = (c: number) => (privacy.hidden ? '•••' : formatCents(c));
 
+  // ── Check di inizio mese: stipendio previsto e saldi residui dei pocket Revolut ──
+  // Pocket Revolut che ricevono uno spostamento a inizio mese: i loro residui cambiano il bonifico.
+  const checkPockets = $derived(
+    [...new Set(plan.revolut.map((l) => l.toPocketId))].map((id) => pocket(id)).filter((p) => !!p),
+  );
+  // Vuoto = il saldo dell'app.
+  let balanceInputs = $state<Record<Id, string>>({});
+  const balanceText = (id: Id) => balanceInputs[id] ?? formatCents(app.balances.get(id) ?? 0, { symbol: false });
+  const balanceError = (id: Id) => (balanceInputs[id] === undefined ? '' : euroInputError(balanceInputs[id], { allowZero: true, allowNegative: true }));
+  const checkBalances = $derived.by(() => {
+    const m = new Map<Id, number>();
+    for (const p of checkPockets) {
+      const text = balanceInputs[p.id];
+      const v = text === undefined || balanceError(p.id) ? null : parseEuroInput(text);
+      if (v !== null) m.set(p.id, v);
+    }
+    return m;
+  });
+  const estimate = $derived(euroInputError(salaryInput) ? 0 : (parseEuroInput(salaryInput) ?? 0));
+  const preview = $derived(!salaryTx && estimate > 0 ? app.planFor(estimate, checkBalances) : null);
+
+  // ── Eccedenza: 50% ETF, 50% fondo pensione ──
+  const split = $derived(splitSurplus(saveAmount));
+  const surplusTx = $derived(app.txByKey(`plan:save:${key}`));
+  const pensionThisPeriod = $derived(app.data.settings.pensionAccruals?.[key] ?? 0);
+  const pension = $derived(app.pensionFund);
+  const isDecember = $derived(app.today.slice(5, 7) === '12');
+  const monthLabel = (k: string) => `${monthName(Number(k.slice(5, 7)))} ${k.slice(0, 4)}`;
+
   async function registerSalary() {
     const cents = parseEuroInput(salaryInput);
     salaryError = euroInputError(salaryInput);
     if (salaryError || !cents) return;
+    if (checkPockets.some((p) => balanceError(p.id))) return;
     salaryError = '';
-    await app.registerSalary(cents, app.today);
+    await app.registerSalary(cents, app.today, checkBalances.size ? checkBalances : undefined);
     salaryInput = '';
+    balanceInputs = {};
   }
 
-  async function moveToSavings(amount: number, id: 'save' | 'leftover', label: string) {
+  async function moveToSavings(amount: number, id: 'leftover', label: string) {
     const main = app.mainPocket;
     const target = app.savingsTarget;
     if (!main || !target || amount <= 0) return;
@@ -94,32 +124,39 @@
     <InlineMessage tone="warning">Manca il conto principale: impostalo nei pocket.</InlineMessage>
   {:else if !salaryTx}
     <Card>
-      <h2 class="t-title-3">È arrivato lo stipendio?</h2>
-      <p class="c-2 small">Inserisci l'importo di questo mese. Registro l'entrata su {app.mainPocket.name} e, da soli, gli spostamenti automatici.</p>
+      <p class="c-3 small eyebrow">Check di inizio mese</p>
+      <h2 class="t-title-3">Quanto sarà lo stipendio di questo mese?</h2>
+      <p class="c-2 small">
+        Scrivi l'importo previsto e controlla i saldi residui dei pocket Revolut: vedi subito quanto bonificare a Revolut e come si divide l'eccedenza.
+        Quando lo stipendio arriva, registralo: registro l'entrata su {app.mainPocket.name} e, da soli, gli spostamenti automatici.
+      </p>
       <div class="salary-form">
         <TextField label="Stipendio" inputmode="decimal" placeholder="2.345,00" bind:value={salaryInput} error={salaryError} enterkeyhint="done" onkeydown={(e) => e.key === 'Enter' && registerSalary()} />
-        <Button size="lg" block onclick={registerSalary}>Registra stipendio</Button>
       </div>
-    </Card>
-    <p class="c-3 small center">Dopo lo stipendio qui trovi la checklist di cosa spostare dove.</p>
-  {:else}
-    <section class="summary" aria-label="Riepilogo">
-      <!-- Come uno scontrino: stipendio, meno fissi e margine, uguale risparmio. -->
-      <div class="sum-row"><span class="c-2">Stipendio</span><Amount cents={salary} /></div>
-      <div class="sum-row"><span class="c-2"><span class="op">−</span>Fissi e pocket</span><Amount cents={plan.fixedTotal} /></div>
-      {#if plan.marginFromSalary}
-        <div class="sum-row"><span class="c-2"><span class="op">−</span>Margine di sicurezza</span><Amount cents={plan.marginFromSalary} /></div>
+      {#if checkPockets.length}
+        <h3 class="flabel">Saldi residui dei pocket Revolut</h3>
+        <div class="balances">
+          {#each checkPockets as p (p.id)}
+            <TextField label={p.name} inputmode="decimal" value={balanceText(p.id)} oninput={(e) => (balanceInputs[p.id] = e.currentTarget.value)} error={balanceError(p.id)} />
+          {/each}
+        </div>
+        <p class="c-3 small hint">Se un saldo è diverso da quello dell'app, alla registrazione dello stipendio lo allineo con una rettifica.</p>
       {/if}
-      <div class="sum-row total"><span><span class="op">=</span>Puoi mettere da parte</span><Amount cents={proposal} size="lg" /></div>
-      <p class="sr-only-sentence c-3 small">
-        Stipendio {eur(salary)} → fissi e pocket {eur(plan.fixedTotal)}{plan.marginFromSalary ? ` → margine ${eur(plan.marginFromSalary)}` : ''} → puoi mettere da parte {eur(proposal)}
-      </p>
-    </section>
+    </Card>
+    {#if preview}
+      {@render summary(estimate, preview, true)}
+      {@render revolutMessage(preview)}
+    {/if}
+    <Button size="lg" block onclick={registerSalary}>Lo stipendio è arrivato: registralo</Button>
+    <p class="c-3 small center">Dopo lo stipendio qui trovi la checklist di cosa spostare dove.</p>
+    {@render pensionCounter()}
+  {:else}
+    {@render summary(salary, plan, false)}
     <p class="c-3 small note">
-      {#if app.savingsTarget && salaryFromPlan}
-        La stima di risparmio è un consiglio: puoi accettarla in fondo alla pagina oppure scegliere tu quanto mettere da parte, modificando la cifra.
+      {#if salaryFromPlan}
+        L'eccedenza è un consiglio: puoi ripartirla in fondo alla pagina (50% ETF, 50% fondo pensione) oppure cambiare la cifra.
       {:else}
-        La stima di risparmio è un consiglio: scegli tu quanto mettere da parte, facendo a mano un giroconto dai Movimenti.
+        L'eccedenza è un consiglio: scegli tu cosa farne, facendo a mano un giroconto dai Movimenti.
       {/if}
     </p>
 
@@ -144,6 +181,7 @@
     {/if}
 
     {#if plan.revolut.length}
+      {@render revolutMessage(plan)}
       <Card title="Da spostare su Revolut">
         {#snippet aside()}<Amount cents={plan.revolutTotal} />{/snippet}
         {#each plan.revolut as l (l.recurringId)}
@@ -168,7 +206,7 @@
       </Card>
     {/if}
 
-    {#if plan.keep.length}
+    {#if plan.keep.length || plan.safetyMargin || pension.held}
       <Card title="Resta su {app.mainPocket.name}">
         {#each plan.keep as l (l.recurringId)}
           <div class="line">
@@ -181,12 +219,22 @@
           <div class="line">
             <Lock size={16} strokeWidth={1.75} class="lock" />
             <span class="lname">
-              Margine di sicurezza
-              {#if plan.marginFromLeftover}
-                <span class="topup">{eur(plan.marginFromLeftover)} già rimasti dal periodo prima{plan.marginFromSalary ? `, ${eur(plan.marginFromSalary)} dallo stipendio` : ': nulla dallo stipendio'}</span>
-              {/if}
+              Margine rata bollette
+              <span class="topup">
+                per gli addebiti diretti (SDD){#if plan.marginFromLeftover}: {eur(plan.marginFromLeftover)} già rimasti dal periodo prima{plan.marginFromSalary ? `, ${eur(plan.marginFromSalary)} dallo stipendio` : ', nulla dallo stipendio'}{/if}
+              </span>
             </span>
             <Amount cents={plan.safetyMargin} tone="muted" />
+          </div>
+        {/if}
+        {#if pension.held}
+          <div class="line">
+            <Lock size={16} strokeWidth={1.75} class="lock" />
+            <span class="lname">
+              Quote per il fondo pensione
+              <span class="topup">per il versamento aggiuntivo di dicembre</span>
+            </span>
+            <Amount cents={pension.held} tone="muted" />
           </div>
         {/if}
       </Card>
@@ -207,29 +255,45 @@
       </Card>
     {/if}
 
-    {#if app.savingsTarget && salaryFromPlan}
-      <Card title="Metti da parte">
+    {#if salaryFromPlan}
+      <Card title="Ripartisci l'eccedenza">
         <p class="c-2 small">
-          Proposta: sposta su {app.savingsTarget.name} quello che avanza dopo fissi e pocket.
+          Metà va in investimenti: acquisto extra di ETF su {app.etfPocket?.name ?? 'investimenti'}, in aggiunta al PAC ordinario.
+          L'altra metà resta su {app.mainPocket.name} e si somma al contatore per il versamento aggiuntivo al fondo pensione di dicembre.
         </p>
-        {#if savedTx}
-          <div class="done-box"><CircleCheck size={18} /> Spostati <Amount cents={savedTx.legs[1]?.amount ?? 0} /> su {app.savingsTarget.name}</div>
-          <Button variant="ghost" onclick={() => moveToSavings(0, 'save', '')}>Annulla lo spostamento</Button>
+        {#if app.surplusDone}
+          <div class="done-box"><CircleCheck size={18} /> Eccedenza ripartita</div>
+          <div class="split">
+            <div class="sum-row"><span class="c-2">ETF extra{surplusTx ? ` su ${pocket(surplusTx.legs.find((l) => l.amount > 0)?.pocketId)?.name ?? ''}` : ''}</span><Amount cents={surplusTx?.legs.find((l) => l.amount > 0)?.amount ?? 0} /></div>
+            <div class="sum-row"><span class="c-2">Fondo pensione, accantonati su {app.mainPocket.name}</span><Amount cents={pensionThisPeriod} /></div>
+          </div>
+          <Button variant="ghost" onclick={() => app.undoSurplus()}>Annulla la ripartizione</Button>
         {:else}
           <div class="salary-form">
-            <TextField label="Importo" inputmode="decimal" placeholder={formatCents(proposal, { symbol: false })} bind:value={savingInput} error={savingError} hint="Lascia vuoto per usare la proposta." />
-            <Button size="lg" block disabled={saveAmount <= 0} onclick={() => moveToSavings(saveAmount, 'save', 'Risparmio del mese')}>
-              <PiggyBank size={18} /> Sposta {eur(saveAmount)}
+            <TextField label="Eccedenza da ripartire" inputmode="decimal" placeholder={formatCents(proposal, { symbol: false })} bind:value={savingInput} error={savingError} hint="Lascia vuoto per usare l'eccedenza calcolata." />
+            <div class="split">
+              <div class="sum-row"><span class="c-2">50% · ETF extra su {app.etfPocket?.name ?? '—'}</span><Amount cents={split.etf} /></div>
+              <div class="sum-row"><span class="c-2">50% · Fondo pensione (resta su {app.mainPocket.name})</span><Amount cents={split.pension} /></div>
+            </div>
+            {#if !app.etfPocket}
+              <p class="c-3 small">Per la metà ETF scegli il pocket in Impostazioni → Stipendio e piano.</p>
+            {/if}
+            <Button size="lg" block disabled={saveAmount <= 0 || !app.etfPocket} onclick={() => app.registerSurplus(saveAmount, app.today)}>
+              <PiggyBank size={18} /> Ripartisci {eur(saveAmount)}
             </Button>
           </div>
         {/if}
       </Card>
+    {/if}
 
+    {@render pensionCounter()}
+
+    {#if app.savingsTarget && salaryFromPlan}
       {#if plan.leftoverExcess > 0 || leftoverTx}
         <Card title="Avanzo del periodo precedente">
           <p class="c-2 small">
-            Prima dello stipendio su {app.mainPocket.name} erano rimasti {eur(plan.leftover)}.
-            {#if plan.marginFromLeftover}{eur(plan.marginFromLeftover)} restano come margine di sicurezza; gli altri {eur(plan.leftoverExcess)} puoi aggiungerli al risparmio.{:else}Vuoi aggiungerli al risparmio?{/if}
+            Prima dello stipendio su {app.mainPocket.name} erano rimasti {eur(plan.leftover)}{pension.accruals.length ? ' (senza contare le quote per il fondo pensione)' : ''}.
+            {#if plan.marginFromLeftover}{eur(plan.marginFromLeftover)} restano come margine rata bollette; gli altri {eur(plan.leftoverExcess)} puoi aggiungerli al risparmio.{:else}Vuoi aggiungerli al risparmio?{/if}
           </p>
           <div class="btn-row">
             <Button variant={leftoverTx ? 'ghost' : 'secondary'} onclick={() => moveToSavings(plan.leftoverExcess, 'leftover', 'Avanzo del periodo')}>
@@ -279,9 +343,77 @@
 
 <PlanLineSheet line={detail} onclose={() => (detailId = null)} />
 
+<!-- Come uno scontrino: stipendio, meno versamenti e margine, uguale eccedenza, poi divisa 50/50. -->
+{#snippet summary(sal: number, p: Plan, estimate: boolean)}
+  {@const parts = splitSurplus(p.saveable)}
+  <section class="summary" aria-label={estimate ? 'Anteprima del mese' : 'Riepilogo'}>
+    <div class="sum-row"><span class="c-2">{estimate ? 'Stipendio previsto' : 'Stipendio'}</span><Amount cents={sal} /></div>
+    <div class="sum-row"><span class="c-2"><span class="op">−</span>Versamenti pocket e uscite fisse</span><Amount cents={p.fixedTotal} /></div>
+    {#if p.marginFromSalary}
+      <div class="sum-row"><span class="c-2"><span class="op">−</span>Margine rata bollette</span><Amount cents={p.marginFromSalary} /></div>
+    {/if}
+    <div class="sum-row total"><span><span class="op">=</span>Eccedenza</span><Amount cents={p.saveable} size="lg" /></div>
+    {#if p.saveable > 0}
+      <div class="sum-row sub"><span class="c-2">50% · ETF extra su {app.etfPocket?.name ?? 'investimenti'}</span><Amount cents={parts.etf} /></div>
+      <div class="sum-row sub"><span class="c-2">50% · Fondo pensione (dicembre)</span><Amount cents={parts.pension} /></div>
+    {/if}
+    <p class="sr-only-sentence c-3 small">
+      {estimate ? 'Stipendio previsto' : 'Stipendio'} {eur(sal)} → versamenti e fissi {eur(p.fixedTotal)}{p.marginFromSalary ? ` → margine rata bollette ${eur(p.marginFromSalary)}` : ''} → eccedenza {eur(p.saveable)}{p.saveable > 0 ? `: ${eur(parts.etf)} ETF e ${eur(parts.pension)} fondo pensione` : ''}
+    </p>
+  </section>
+{/snippet}
+
+<!-- Bonifico verso Revolut, tolti i residui già presenti nei pocket con ricarica o tetto. -->
+{#snippet revolutMessage(p: Plan)}
+  {#if p.revolut.length}
+    {@const extra = p.revolutFull - p.revolutTotal}
+    <InlineMessage tone="info" title="Bonifico verso Revolut">
+      {#if extra > 0}
+        Fai bonifico a Revolut di <strong>{eur(p.revolutTotal)}</strong> invece di {eur(p.revolutFull)} perché hai già {eur(p.revolutResidual)} residui nei Pocket.
+        Surplus extra generato: <strong>+{eur(extra)}</strong>.
+      {:else}
+        Fai bonifico a Revolut di <strong>{eur(p.revolutTotal)}</strong>.
+      {/if}
+    </InlineMessage>
+  {/if}
+{/snippet}
+
+<!-- Contatore di fine anno: quote per il fondo pensione accantonate sul conto principale. -->
+{#snippet pensionCounter()}
+  {#if pension.accruals.length}
+    <Card title="Versamento aggiuntivo di dicembre">
+      <p class="c-2 small">
+        Metà dell'eccedenza di ogni mese resta su {app.mainPocket?.name}, pronta per il versamento volontario aggiuntivo di dicembre al fondo pensione{app.pensionPocket ? ` (${app.pensionPocket.name})` : ''}.
+      </p>
+      <div class="counter">
+        <span class="c-2">Accumulato su {app.mainPocket?.name}</span>
+        <Amount cents={pension.held} size="lg" />
+      </div>
+      {#each pension.pending as a (a.period)}
+        <div class="sum-row month"><span class="c-3">{monthLabel(a.period)}</span><Amount cents={a.amount} tone="muted" /></div>
+      {/each}
+      {#if pension.paid}
+        <p class="c-3 small top">Già versati in totale: {eur(pension.paid)}.</p>
+      {/if}
+      {#if pension.held > 0}
+        <div class="btn-row">
+          {#if app.pensionPocket}
+            <Button variant={isDecember ? 'primary' : 'secondary'} block onclick={() => app.payPension(app.today)}>
+              Ho fatto il versamento di {eur(pension.held)}
+            </Button>
+            <p class="c-3 small top">Registra il giroconto da {app.mainPocket?.name} a {app.pensionPocket.name} e azzera il contatore.</p>
+          {:else}
+            <p class="c-3 small">Per registrare il versamento scegli il pocket del fondo pensione in Impostazioni → Stipendio e piano.</p>
+          {/if}
+        </div>
+      {/if}
+    </Card>
+  {/if}
+{/snippet}
+
 {#snippet check(l: PlanLine)}
   {@const st = status(l)}
-  {@const full = l.mode === 'topUp' && l.amount === 0}
+  {@const full = l.amount === 0 && (l.mode === 'topUp' || l.cap !== undefined)}
   {@const ok = st === 'auto' || st === 'manual' || full}
   {@const moved = st === 'partial' || (st === 'auto' && l.covers) ? app.planMoved(l).manualAmount : 0}
   {@const to = pocket(l.toPocketId)}
@@ -301,6 +433,11 @@
       {:else if l.dueDate}
         <span class="topup">
           {l.fromPocketId !== app.mainPocket?.id ? `da ${pocket(l.fromPocketId)?.name} ` : ''}su {to?.name} · scade il {Number(l.dueDate.slice(8))} {monthName(Number(l.dueDate.slice(5, 7)))} · {l.paydays === 1 ? 'ultimo stipendio prima della scadenza' : `ancora ${l.paydays} stipendi, questo compreso`}
+        </span>
+      {/if}
+      {#if l.cap !== undefined && l.capBalance !== undefined}
+        <span class="topup">
+          {#if l.capBalance >= l.cap}tetto di {eur(l.cap)} raggiunto: versamento sospeso{:else if l.cap - l.capBalance < (l.full ?? l.target)}solo {eur(l.cap - l.capBalance)} per arrivare al tetto di {eur(l.cap)}{:else}tetto {eur(l.cap)}: mancano {eur(l.cap - l.capBalance)}{/if}
         </span>
       {/if}
       {#if l.covers && l.base !== undefined}
@@ -373,6 +510,52 @@
   }
   .note {
     padding: 0 var(--sp-1);
+  }
+  .eyebrow {
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-weight: var(--fw-bold);
+    margin-bottom: var(--sp-1);
+  }
+  .flabel {
+    margin-top: var(--sp-4);
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-bold);
+    color: var(--text-3);
+  }
+  .balances {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: var(--sp-3);
+    margin-top: var(--sp-2);
+  }
+  .hint,
+  .top {
+    margin-top: var(--sp-2);
+  }
+  .sum-row.sub {
+    font-size: var(--fs-callout);
+    padding-left: 1.1em;
+  }
+  .split {
+    display: grid;
+    gap: var(--sp-1);
+    padding: var(--sp-3);
+    border-radius: var(--r-md, 12px);
+    background: var(--surface-2);
+    font-size: var(--fs-callout);
+  }
+  .counter {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--sp-3);
+    margin: var(--sp-3) 0 var(--sp-2);
+    padding-bottom: var(--sp-2);
+    border-bottom: 1px solid var(--hairline);
+  }
+  .sum-row.month {
+    font-size: var(--fs-callout);
   }
   .sr-only-sentence {
     margin-top: var(--sp-2);

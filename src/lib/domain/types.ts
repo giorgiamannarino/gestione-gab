@@ -109,6 +109,11 @@ export interface Recurring {
   mode?: 'topUp' | 'reserve';
   /** Riserve: extra da aggiungere quando è stato preso meno dell'importo (default 100 €). */
   reserveExtra?: Cents;
+  /**
+   * Spostamenti: tetto massimo del pocket di destinazione. Si sposta al massimo quanto manca
+   * per arrivarci (tetto − saldo prima dello stipendio); a tetto raggiunto il versamento è sospeso.
+   */
+  cap?: Cents;
   active: boolean;
   order: number;
 }
@@ -123,7 +128,7 @@ export interface Valuation {
 export interface Settings {
   salaryDay: number;
   salaryCategoryId?: Id;
-  /** Margine che resta sempre su Intesa. */
+  /** Margine rata bollette: resta sempre sul conto principale per gli addebiti diretti (SDD). */
   safetyMargin: Cents;
   /**
    * Prossima bolletta stimata. `month` è il mese di calendario atteso; se a fine periodo
@@ -142,6 +147,15 @@ export interface Settings {
   planIgnored?: string[];
   /** Scadenze annuali o una tantum (bollo, assicurazione, università…). */
   deadlines?: Deadline[];
+  /** Eccedenza: pocket su cui va la metà per l'acquisto extra di ETF (default: un investimento PAC/ETF). */
+  surplusEtfPocketId?: Id;
+  /** Pocket del fondo pensione per il versamento aggiuntivo di dicembre (default: un investimento "Pensione"). */
+  pensionPocketId?: Id;
+  /**
+   * Metà dell'eccedenza per il fondo pensione, accantonata sul conto principale fino al
+   * versamento di dicembre: periodo ("2026-09") → centesimi.
+   */
+  pensionAccruals?: Record<string, Cents>;
 }
 
 export interface Deadline {

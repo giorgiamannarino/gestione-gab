@@ -59,7 +59,7 @@
     </div>
     {#if st.adjusted}<p class="c-3 small">Rettifiche nel periodo: {formatCents(st.adjusted, { signed: true })}.</p>{/if}
 
-    {#if pocket.isRevolut && forecast && allocation}
+    {#if (pocket.isRevolut || allocation?.cap !== undefined) && forecast && allocation}
       <Card title="Previsione per il {dayLabel(nextStart)}">
         <p class="forecast"><Amount cents={forecast.amount} size="lg" /> <span class="c-3 small">da spostare su {pocket.name}</span></p>
         <p class="why">
@@ -77,7 +77,11 @@
               Finora sono usciti {eur(forecast.taken)}, almeno quanto l'importo: sposterai esattamente quanto preso.
             {/if}
           {:else}
-            <strong>Importo pieno.</strong> Ogni mese si spostano {eur(forecast.target)}, qualunque cosa sia rimasta.
+            <strong>Importo pieno.</strong> Ogni mese si spostano {eur(forecast.target)}{forecast.cap === undefined ? ', qualunque cosa sia rimasta' : ''}.
+          {/if}
+          {#if forecast.cap !== undefined}
+            <strong>Tetto {eur(forecast.cap)}.</strong>
+            {#if balance >= forecast.cap}Il pocket è già al tetto: il versamento è sospeso.{:else}Al tetto mancano {eur(forecast.cap - balance)}, quindi al massimo si spostano {eur(forecast.amount)}.{/if}
           {/if}
         </p>
         <p class="disclaimer">

@@ -178,8 +178,8 @@
     {/if}
 
     {#if !salaryDone && app.mainPocket}
-      <InlineMessage tone="info" title="È arrivato lo stipendio?">
-        Inseriscilo nel piano: gli spostamenti fissi si preparano da soli.
+      <InlineMessage tone="info" title="Check di inizio mese: quanto sarà lo stipendio?">
+        Scrivilo nel piano con i saldi residui dei pocket Revolut: vedi subito il bonifico verso Revolut e l'eccedenza. All'arrivo lo registri e gli spostamenti fissi si preparano da soli.
         {#snippet action()}<Button variant="secondary" onclick={() => router.go('/piano')}>Apri il piano</Button>{/snippet}
       </InlineMessage>
     {/if}
