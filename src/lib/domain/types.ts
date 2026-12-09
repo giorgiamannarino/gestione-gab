@@ -114,6 +114,12 @@ export interface Recurring {
    * per arrivarci (tetto − saldo prima dello stipendio); a tetto raggiunto il versamento è sospeso.
    */
   cap?: Cents;
+  /**
+   * Spostamenti a quote intere (es. PAC): giorno del mese dell'acquisto. L'importo è il budget
+   * massimo: si sposta quanto sono costate davvero le quote e la differenza resta sul conto
+   * principale, nel Surplus. Mai automatico.
+   */
+  buyDay?: number;
   active: boolean;
   order: number;
 }

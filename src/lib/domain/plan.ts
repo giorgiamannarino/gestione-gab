@@ -34,6 +34,8 @@ export interface PlanLine {
   capBalance?: Cents;
   /** Quanto si sposterebbe senza contare i soldi già sul pocket (ricarica, tetto). */
   full?: Cents;
+  /** Acquisto a quote intere: giorno del mese. `amount` è il budget massimo. */
+  buyDay?: number;
 }
 
 /** Quanto di uno spostamento va a ciascuna scadenza che contiene (da salvare nel giroconto). */
@@ -179,7 +181,7 @@ export function buildPlan(input: {
   };
   // Tetto massimo: dopo la regola della voce, mai oltre quanto manca al tetto del pocket.
   const line = (r: Recurring): PlanLine => {
-    const l = byMode(r);
+    const l = r.buyDay ? { ...byMode(r), buyDay: r.buyDay } : byMode(r);
     if (r.kind !== 'allocation' || r.cap === undefined || !r.toPocketId || !input.balancesBefore) return l;
     const capBalance = input.balancesBefore.get(r.toPocketId) ?? 0;
     return { ...l, cap: r.cap, capBalance, full: l.full ?? l.amount, amount: capAmount(l.amount, r.cap, capBalance) };
@@ -187,9 +189,11 @@ export function buildPlan(input: {
   const isRevolut = (id?: Id) => pockets.find((p) => p.id === id)?.isRevolut ?? false;
 
   const allocations = active.filter((r) => r.kind === 'allocation' && r.fromPocketId === mainPocketId);
-  const auto = allocations.filter((r) => r.auto).map(line);
-  const revolut = allocations.filter((r) => !r.auto && isRevolut(r.toPocketId)).map(line);
-  const others = allocations.filter((r) => !r.auto && !isRevolut(r.toPocketId)).map(line);
+  // Gli acquisti a quote intere non sono mai automatici: il costo si sa solo il giorno dell'acquisto.
+  const isAuto = (r: Recurring) => !!r.auto && !r.buyDay;
+  const auto = allocations.filter(isAuto).map(line);
+  const revolut = allocations.filter((r) => !isAuto(r) && isRevolut(r.toPocketId)).map(line);
+  const others = allocations.filter((r) => !isAuto(r) && !isRevolut(r.toPocketId)).map(line);
   // Restano sul conto solo spese vere e budget. I giroconti programmati (es. versamenti verso
   // FP e PAC) sono già coperti dagli spostamenti di inizio mese: contarli qui li raddoppierebbe.
   const keep = active

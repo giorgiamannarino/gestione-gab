@@ -184,6 +184,15 @@
       </InlineMessage>
     {/if}
 
+    {#if app.mainPocket}
+      {#each app.shareBuys.filter((b) => !b.tx && app.today >= b.date) as b (b.line.recurringId)}
+        <InlineMessage tone="info" title="Acquisto quote: {b.line.name}">
+          Budget {formatCents(b.line.amount)}: segna quanto sono costate le quote, la differenza resta su {app.mainPocket.name} nel Surplus.
+          {#snippet action()}<Button variant="secondary" onclick={() => router.go('/piano')}>Segna l'acquisto</Button>{/snippet}
+        </InlineMessage>
+      {/each}
+    {/if}
+
     {#if !salaryDone && app.mainPocket}
       <InlineMessage tone="info" title="Check di inizio mese: quanto sarà lo stipendio?">
         Scrivilo nel piano con i saldi residui dei pocket Revolut: vedi subito il bonifico verso Revolut e l'eccedenza. All'arrivo lo registri e gli spostamenti fissi si preparano da soli.
