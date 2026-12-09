@@ -34,7 +34,7 @@
 
   <details>
     <summary>Pocket e gruppi</summary>
-    <p>Ogni conto o salvadanaio è un <strong>pocket</strong>, raccolto in un <strong>gruppo</strong> (es. Intesa, Generali, Investimenti, Revolut). La Home mostra il totale di ogni gruppo e il patrimonio complessivo.</p>
+    <p>Ogni conto o salvadanaio è un <strong>pocket</strong>, raccolto in un <strong>gruppo</strong> (es. Banca, Deposito, Investimenti, Revolut). La Home mostra il totale di ogni gruppo e il patrimonio complessivo.</p>
     <p>Ruoli speciali: <strong>{main}</strong> è il conto dove arriva lo stipendio; <strong>{savings}</strong> riceve gli arrotondamenti; <strong>{reserve}</strong> riceve il risparmio proposto dal Piano; i pocket investimento mostrano il "versato".</p>
     <p>Un pocket archiviato sparisce da Home e inserimento, ma la sua storia resta.</p>
   </details>
@@ -76,7 +76,7 @@
         {/each}
       </ul>
     {/if}
-    <p><strong>Eccedenza</strong> = stipendio − (versamenti nei pocket + uscite fisse + la parte del margine rata bollette{st.safetyMargin ? ` (${eur(st.safetyMargin)})` : ''} non già coperta). Il <strong>margine rata bollette</strong> resta sempre su {main} per gli addebiti diretti SDD (es. bollette ENI).</p>
+    <p><strong>Eccedenza</strong> = stipendio − (versamenti nei pocket + uscite fisse + la parte del margine rata bollette{st.safetyMargin ? ` (${eur(st.safetyMargin)})` : ''} non già coperta). Il <strong>margine rata bollette</strong> resta sempre su {main} per gli addebiti diretti SDD (es. luce e gas).</p>
     <p>L'eccedenza resta su {main}. Tutto quello che c'è su {main} oltre il <strong>cuscinetto liquido intoccabile</strong> ({eur(app.cushion)}) è il <strong>Surplus</strong>: avanzi delle bollette, resti del piano ETF a quote intere, eccedenze degli stipendi. Toccandolo (dalla pagina di {main} o dal Piano) si scompone in tre parti:</p>
     <ul>
       <li><strong>Fondo bollette</strong>: budget a bimestre (100 €/mese) meno le bollette pagate da {main}. Il resto rimane su {main} insieme al saldo, evidenziato come fondo bollette.</li>
@@ -91,7 +91,7 @@
 
   <details>
     <summary>Addebiti da confermare</summary>
-    <p>Le voci fisse con un giorno (abbonamenti, DAS, versamenti di FP e PAC) compaiono in Home in <strong>Da confermare</strong> dal loro giorno in poi, finché non le confermi con un tocco. Se hanno un pocket di destinazione diventano un giroconto (es. Generali → Fondo Pensione), altrimenti una spesa.</p>
+    <p>Le voci fisse con un giorno (abbonamenti, DAS, versamenti di FP e PAC) compaiono in Home in <strong>Da confermare</strong> dal loro giorno in poi, finché non le confermi con un tocco. Se hanno un pocket di destinazione diventano un giroconto (es. conto → Fondo Pensione), altrimenti una spesa.</p>
     {#if debits.length}
       <ul class="values">
         {#each debits as r (r.id)}
@@ -105,7 +105,7 @@
     <summary>Budget, bollette, investimenti</summary>
     <p><strong>Budget</strong> (es. benzina): è una somma che resta su {main}. Le spese le inserisci a mano con la sua categoria; in Home vedi quanto resta.</p>
     <p><strong>Fondo bollette</strong>: in Home vedi se copre la prossima bolletta stimata{st.nextBill ? ` (${eur(st.nextBill.amount)})` : ''}.</p>
-    <p><strong>Investimenti</strong>: il saldo è il "versato". In Statistiche puoi aggiungere il <strong>valore reale</strong> preso dall'app di Generali e confrontarlo col versato mese per mese.</p>
+    <p><strong>Investimenti</strong>: il saldo è il "versato". In Statistiche puoi aggiungere il <strong>valore reale</strong> preso dall'app dell'investimento e confrontarlo col versato mese per mese.</p>
   </details>
 
   <details>

@@ -18,9 +18,9 @@ export function demoData(todayDate: ISODate = todayFn()): AppData {
     id, name, groupId, color, icon, isRevolut: groupId === 'revolut', openingBalance, openingDate: opening, archived: false, order: 0, ...extra,
   });
   const pockets = [
-    pk('isp', 'Intesa', 'intesa', 'indaco', 'landmark', 38420, { role: 'main' }),
-    pk('bg', 'Risparmi', 'generali', 'acqua', 'piggy-bank', 412000, { role: 'reserve' }),
-    pk('bollette', 'Fondo bollette', 'generali', 'ardesia', 'zap', 9000, { role: 'bills' }),
+    pk('conto', 'Conto corrente', 'banca', 'indaco', 'landmark', 38420, { role: 'main' }),
+    pk('bg', 'Risparmi', 'deposito', 'acqua', 'piggy-bank', 412000, { role: 'reserve' }),
+    pk('bollette', 'Fondo bollette', 'deposito', 'ardesia', 'zap', 9000, { role: 'bills' }),
     pk('fp', 'Fondo Pensione', 'investimenti', 'viola', 'shield-check', 280000, { role: 'investment' }),
     pk('pac', 'Piano Accumulo', 'investimenti', 'cielo', 'trending-up', 340000, { role: 'investment' }),
     pk('abb', 'Abbonamenti', 'revolut', 'cielo', 'repeat', 2200),
@@ -32,18 +32,18 @@ export function demoData(todayDate: ISODate = todayFn()): AppData {
   ].map((p, i) => ({ ...p, order: i }));
 
   const recurring: Recurring[] = [
-    { id: 'assic', name: 'Assicurazione', kind: 'debit', amount: 2604, fromPocketId: 'isp', day: 23, categoryId: 'altro', active: true, order: 0 },
-    { id: 'benzina', name: 'Benzina', kind: 'budget', amount: 9000, fromPocketId: 'isp', categoryId: 'carburante', active: true, order: 1 },
-    { id: 'fp', name: 'Fondo Pensione → Generali', kind: 'allocation', amount: 10000, fromPocketId: 'isp', toPocketId: 'bg', auto: true, active: true, order: 2 },
-    { id: 'pac', name: 'Piano Accumulo → Generali', kind: 'allocation', amount: 10000, fromPocketId: 'isp', toPocketId: 'bg', auto: true, active: true, order: 3 },
+    { id: 'assic', name: 'Assicurazione', kind: 'debit', amount: 2604, fromPocketId: 'conto', day: 23, categoryId: 'altro', active: true, order: 0 },
+    { id: 'benzina', name: 'Benzina', kind: 'budget', amount: 9000, fromPocketId: 'conto', categoryId: 'carburante', active: true, order: 1 },
+    { id: 'fp', name: 'Fondo Pensione', kind: 'allocation', amount: 10000, fromPocketId: 'conto', toPocketId: 'bg', auto: true, active: true, order: 2 },
+    { id: 'pac', name: 'Piano Accumulo', kind: 'allocation', amount: 10000, fromPocketId: 'conto', toPocketId: 'bg', auto: true, active: true, order: 3 },
     { id: 'fp-vers', name: 'Fondo Pensione', kind: 'debit', amount: 10000, fromPocketId: 'bg', toPocketId: 'fp', day: 8, active: true, order: 13 },
     { id: 'pac-vers', name: 'Piano Accumulo', kind: 'debit', amount: 10000, fromPocketId: 'bg', toPocketId: 'pac', day: 8, active: true, order: 14 },
-    { id: 'bollette', name: 'Fondo bollette', kind: 'allocation', amount: 10000, fromPocketId: 'isp', toPocketId: 'bollette', active: true, order: 4 },
-    { id: 'abb', name: 'Abbonamenti', kind: 'allocation', amount: 0, amountFromDebits: true, fromPocketId: 'isp', toPocketId: 'abb', mode: 'topUp', active: true, order: 5 },
-    { id: 'coppia', name: 'Coppia', kind: 'allocation', amount: 5000, fromPocketId: 'isp', toPocketId: 'coppia', active: true, order: 6 },
-    { id: 'casa', name: 'Casa', kind: 'allocation', amount: 30000, fromPocketId: 'isp', toPocketId: 'casa', mode: 'topUp', active: true, order: 7 },
-    { id: 'svago', name: 'Svago', kind: 'allocation', amount: 40000, fromPocketId: 'isp', toPocketId: 'svago', mode: 'topUp', active: true, order: 8 },
-    { id: 'auto', name: 'Auto', kind: 'allocation', amount: 15000, fromPocketId: 'isp', toPocketId: 'auto', mode: 'reserve', reserveExtra: 10000, active: true, order: 9 },
+    { id: 'bollette', name: 'Fondo bollette', kind: 'allocation', amount: 10000, fromPocketId: 'conto', toPocketId: 'bollette', active: true, order: 4 },
+    { id: 'abb', name: 'Abbonamenti', kind: 'allocation', amount: 0, amountFromDebits: true, fromPocketId: 'conto', toPocketId: 'abb', mode: 'topUp', active: true, order: 5 },
+    { id: 'coppia', name: 'Coppia', kind: 'allocation', amount: 5000, fromPocketId: 'conto', toPocketId: 'coppia', active: true, order: 6 },
+    { id: 'casa', name: 'Casa', kind: 'allocation', amount: 30000, fromPocketId: 'conto', toPocketId: 'casa', mode: 'topUp', active: true, order: 7 },
+    { id: 'svago', name: 'Svago', kind: 'allocation', amount: 40000, fromPocketId: 'conto', toPocketId: 'svago', mode: 'topUp', active: true, order: 8 },
+    { id: 'auto', name: 'Auto', kind: 'allocation', amount: 15000, fromPocketId: 'conto', toPocketId: 'auto', mode: 'reserve', reserveExtra: 10000, active: true, order: 9 },
     { id: 'internet', name: 'Internet', kind: 'debit', amount: 995, fromPocketId: 'abb', day: 25, categoryId: 'abbonamenti', active: true, order: 10 },
     { id: 'musica', name: 'Musica', kind: 'debit', amount: 2099, fromPocketId: 'abb', day: 19, categoryId: 'abbonamenti', active: true, order: 11 },
     { id: 'serie', name: 'Serie TV', kind: 'debit', amount: 599, fromPocketId: 'abb', day: 17, categoryId: 'abbonamenti', active: true, order: 12 },
@@ -72,9 +72,9 @@ export function demoData(todayDate: ISODate = todayFn()): AppData {
 
   // Spese tipiche di un periodo: [giorno dall'inizio, pocket, importo, descrizione, categoria]
   const pattern: [number, string, number, string, string][] = [
-    [0, 'svago', 390, 'Bar', 'bar'], [1, 'casa', 4230, 'Supermercato', 'spesa'], [2, 'isp', 4500, 'Carburante', 'carburante'],
+    [0, 'svago', 390, 'Bar', 'bar'], [1, 'casa', 4230, 'Supermercato', 'spesa'], [2, 'conto', 4500, 'Carburante', 'carburante'],
     [4, 'coppia', 3800, 'Pizzeria', 'bar'], [6, 'svago', 2600, 'Fiori', 'regali'], [8, 'casa', 1875, 'Supermercato', 'spesa'],
-    [10, 'svago', 1200, 'Cinema', 'svago'], [12, 'isp', 3900, 'Carburante', 'carburante'], [14, 'casa', 5610, 'Supermercato', 'spesa'],
+    [10, 'svago', 1200, 'Cinema', 'svago'], [12, 'conto', 3900, 'Carburante', 'carburante'], [14, 'casa', 5610, 'Supermercato', 'spesa'],
     [16, 'svago', 450, 'Bar', 'bar'], [19, 'coppia', 2400, 'Aperitivo', 'bar'], [22, 'casa', 2290, 'Supermercato', 'spesa'],
     [25, 'svago', 1999, 'Libro', 'svago'],
   ];
@@ -82,12 +82,12 @@ export function demoData(todayDate: ISODate = todayFn()): AppData {
 
   periods.forEach((p, i) => {
     const d0 = p.start;
-    add(d0, 'income', [['isp', salaries[i]!]], 'Stipendio', 'stipendio', { source: 'plan', autoKey: `salary:${p.key}` });
+    add(d0, 'income', [['conto', salaries[i]!]], 'Stipendio', 'stipendio', { source: 'plan', autoKey: `salary:${p.key}` });
     for (const r of recurring.filter((x) => x.kind === 'allocation')) {
       const amount = r.amountFromDebits ? 3700 : r.amount;
-      add(d0, 'transfer', [['isp', -amount], [r.toPocketId!, amount]], r.name, 'sys-transfer', { source: 'plan', autoKey: `plan:${r.id}:${p.key}` });
+      add(d0, 'transfer', [['conto', -amount], [r.toPocketId!, amount]], r.name, 'sys-transfer', { source: 'plan', autoKey: `plan:${r.id}:${p.key}` });
     }
-    add(d0, 'transfer', [['isp', -(i === 0 ? 95000 : 99196)], ['bg', i === 0 ? 95000 : 99196]], 'Risparmio del mese', 'sys-transfer', { source: 'plan', autoKey: `plan:save:${p.key}` });
+    add(d0, 'transfer', [['conto', -(i === 0 ? 95000 : 99196)], ['bg', i === 0 ? 95000 : 99196]], 'Risparmio del mese', 'sys-transfer', { source: 'plan', autoKey: `plan:save:${p.key}` });
     for (const r of recurring.filter((x) => x.kind === 'debit')) {
       let date = d0;
       for (let k = 0; k < 31; k++) {
@@ -110,7 +110,7 @@ export function demoData(todayDate: ISODate = todayFn()): AppData {
     for (const [off, pocket, amount, desc, cat] of pattern) spend(addDays(d0, off), pocket, amount + i * 70, desc, cat);
     // Un piccolo viaggio con etichetta nel primo periodo.
     if (i === 0) {
-      for (const [off, pocket, amount, desc, cat] of [[17, 'svago', 6400, 'Hotel', 'svago'], [17, 'coppia', 4200, 'Cena', 'bar'], [18, 'isp', 3500, 'Carburante', 'carburante']] as const) {
+      for (const [off, pocket, amount, desc, cat] of [[17, 'svago', 6400, 'Hotel', 'svago'], [17, 'coppia', 4200, 'Cena', 'bar'], [18, 'conto', 3500, 'Carburante', 'carburante']] as const) {
         const date = addDays(d0, off);
         if (date <= todayDate) add(date, 'expense', [[pocket, -amount]], desc, cat, { tag: 'Weekend al lago' });
       }
@@ -120,7 +120,7 @@ export function demoData(todayDate: ISODate = todayFn()): AppData {
   // Periodo corrente: stipendio ancora da inserire, qualche spesa già fatta.
   for (const [off, pocket, amount, desc, cat] of pattern.slice(0, 5)) spend(addDays(cur.start, off), pocket, amount, desc, cat);
   // Una rettifica di esempio, esclusa dalle statistiche.
-  add(periods[1]!.start, 'adjustment', [['isp', -1230]], 'Rettifica saldo', 'sys-adjustment');
+  add(periods[1]!.start, 'adjustment', [['conto', -1230]], 'Rettifica saldo', 'sys-adjustment');
 
   const valuations = [
     { id: 'demo-v1', pocketId: 'fp', date: addDays(periods[0]!.end, -2), value: 292400 },
@@ -131,7 +131,7 @@ export function demoData(todayDate: ISODate = todayFn()): AppData {
   const nextMonth = addDays(cur.end, 5).slice(0, 7);
   return {
     groups: [
-      { id: 'intesa', name: 'Intesa', order: 0 }, { id: 'generali', name: 'Generali', order: 1 },
+      { id: 'banca', name: 'Banca', order: 0 }, { id: 'deposito', name: 'Deposito', order: 1 },
       { id: 'investimenti', name: 'Investimenti', order: 2 }, { id: 'revolut', name: 'Revolut', order: 3 },
     ],
     pockets,

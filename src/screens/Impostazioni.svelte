@@ -415,7 +415,7 @@
 
   {:else if section === 'saldi'}
     <Card>
-      <p class="c-2 small bottom">Scrivi il saldo reale che vedi nelle app di Intesa, Generali e Revolut. Per ogni differenza creo un movimento di rettifica, escluso dalle statistiche.</p>
+      <p class="c-2 small bottom">Scrivi il saldo reale che vedi nelle app delle tue banche e di Revolut. Per ogni differenza creo un movimento di rettifica, escluso dalle statistiche.</p>
       <AlignBalances />
     </Card>
 
@@ -488,7 +488,7 @@
     <Card>
       <div class="stack">
         <TextField label="Giorno dello stipendio" inputmode="numeric" bind:value={salaryDay} error={genErrors.day} hint="Il periodo va da questo giorno al giorno prima del mese dopo." />
-        <TextField label="Margine rata bollette da lasciare su {app.mainPocket?.name ?? 'conto principale'}" inputmode="decimal" bind:value={margin} error={genErrors.margin} hint="Quota fissa per gli addebiti diretti SDD (es. bollette ENI): resta sempre sul conto e non entra nell'eccedenza." />
+        <TextField label="Margine rata bollette da lasciare su {app.mainPocket?.name ?? 'conto principale'}" inputmode="decimal" bind:value={margin} error={genErrors.margin} hint="Quota fissa per gli addebiti diretti SDD (es. luce e gas): resta sempre sul conto e non entra nell'eccedenza." />
         <TextField label="Cuscinetto liquido intoccabile su {app.mainPocket?.name ?? 'conto principale'}" inputmode="decimal" bind:value={cushion} error={genErrors.cushion} hint="Riserva permanente: quello che c'è oltre è il Surplus." />
         <TextField label="Budget bollette a bimestre" inputmode="decimal" bind:value={billBudget} error={genErrors.billBudget} hint="Confrontato con le bollette reali: la differenza resta sul conto come fondo bollette." />
         <TextField label="Giorno del bonifico verso Revolut (facoltativo)" inputmode="numeric" bind:value={revolutDay} error={genErrors.revolutDay} hint="Es. 23: fino a quel giorno la checklist Revolut resta bloccata, anche se lo stipendio arriva prima." />
@@ -667,7 +667,7 @@
       {#if recEdit.kind === 'debit'}
         <TextField label="Giorno di addebito" inputmode="numeric" value={recEdit.day ? String(recEdit.day) : ''} oninput={(e) => { const v = (e.currentTarget as HTMLInputElement).value.trim(); recEdit!.day = v ? Number(v) : undefined; }} error={recErrors.day} hint="Il giorno in cui te lo propongo da confermare." />
         <p class="flabel">Verso un altro pocket (facoltativo)</p>
-        <p class="c-3 small">Se lo scegli, alla conferma registro un giroconto invece di una spesa (es. Generali → Fondo Pensione).</p>
+        <p class="c-3 small">Se lo scegli, alla conferma registro un giroconto invece di una spesa (es. conto → Fondo Pensione).</p>
         <div class="chips">
           {#each app.activePockets.filter((p) => p.id !== recEdit!.fromPocketId) as p (p.id)}<Chip label={p.name} color={color(p.color)} selected={recEdit.toPocketId === p.id} onclick={() => (recEdit!.toPocketId = recEdit!.toPocketId === p.id ? undefined : p.id)} />{/each}
         </div>

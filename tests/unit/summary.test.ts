@@ -25,7 +25,7 @@ describe('riepilogo del periodo', () => {
     const income = (s.salary?.amount ?? 0) + s.otherIncome.reduce((a, x) => a + x.amount, 0);
     expect(s.wealthEnd - s.wealthStart).toBe(income - s.spending.total + s.adjustments.total);
     expect(s.debits.pending).toHaveLength(0);
-    expect(s.groups.map((g) => g.name)).toEqual(['Intesa', 'Generali', 'Investimenti', 'Revolut']);
+    expect(s.groups.map((g) => g.name)).toEqual(['Banca', 'Deposito', 'Investimenti', 'Revolut']);
   });
 
   it('nel periodo in corso segnala stipendio mancante e addebiti in attesa', () => {

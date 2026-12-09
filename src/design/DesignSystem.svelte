@@ -136,10 +136,10 @@
   let loading = $state(false);
 
   const pocketChips = [
-    { id: 'intesa', label: 'Intesa', color: 'var(--pk-indaco)', revolut: false },
+    { id: 'banca', label: 'Banca', color: 'var(--pk-indaco)', revolut: false },
     { id: 'pers', label: 'Personale', color: 'var(--pk-arancio)', revolut: true },
-    { id: 'casa', label: 'Casetta', color: 'var(--pk-verde)', revolut: true },
-    { id: 'amo', label: 'Amoretti', color: 'var(--pk-magenta)', revolut: true },
+    { id: 'casa', label: 'Casa', color: 'var(--pk-verde)', revolut: true },
+    { id: 'coppia', label: 'Coppia', color: 'var(--pk-magenta)', revolut: true },
     { id: 'auto', label: 'Auto', color: 'var(--pk-ardesia)', revolut: true },
   ];
   const categoryChips = [
@@ -369,7 +369,7 @@
         {#snippet leading()}<IconTile icon={Sparkles} color="var(--pk-arancio)" />{/snippet}
         {#snippet trailing()}<Amount cents={28650} />{/snippet}
       </ListRow>
-      <ListRow title="Casetta" subtitle="Spesa e casa">
+      <ListRow title="Casa" subtitle="Spesa e casa">
         {#snippet leading()}<IconTile icon={Sofa} color="var(--pk-verde)" />{/snippet}
         {#snippet trailing()}<Amount cents={21480} />{/snippet}
       </ListRow>
@@ -379,7 +379,7 @@
     <Card padded={false}>
       <div class="day-head"><p class="t-overline c-3">Oggi</p><Amount cents={-4260} size="sm" tone="muted" /></div>
       <div class="tx-list">
-        <ListRow title="Supermercato" subtitle="Casetta · Spesa">
+        <ListRow title="Supermercato" subtitle="Casa · Spesa">
           {#snippet leading()}<IconTile icon={ShoppingCart} color="var(--pk-verde)" />{/snippet}
           {#snippet trailing()}
             <Amount cents={-1800} tone="auto" />
@@ -390,11 +390,11 @@
           {#snippet leading()}<IconTile icon={Utensils} color="var(--pk-arancio)" />{/snippet}
           {#snippet trailing()}<Amount cents={-460} tone="auto" />{/snippet}
         </ListRow>
-        <ListRow title="Stipendio" subtitle="Intesa · Entrata">
+        <ListRow title="Stipendio" subtitle="Banca · Entrata">
           {#snippet leading()}<IconTile icon={Landmark} color="var(--pk-indaco)" />{/snippet}
           {#snippet trailing()}<Amount cents={234500} signed tone="auto" />{/snippet}
         </ListRow>
-        <ListRow title="Giro Revolut" subtitle="Intesa → 5 pocket">
+        <ListRow title="Giro Revolut" subtitle="Banca → 5 pocket">
           {#snippet leading()}<IconTile icon={Repeat} color="var(--pk-ardesia)" />{/snippet}
           {#snippet trailing()}<Amount cents={93700} tone="muted" />{/snippet}
         </ListRow>
@@ -471,10 +471,10 @@
         <StackBar
           title="Composizione del patrimonio"
           segments={[
-            { id: 'inv', label: 'Investimenti', value: 700000, color: 'var(--pk-viola)' },
-            { id: 'gen', label: 'Generali', value: 631000, color: 'var(--pk-acqua)' },
-            { id: 'rev', label: 'Revolut', value: 111210, color: 'var(--pk-arancio)' },
-            { id: 'isp', label: 'Intesa', value: 120430, color: 'var(--pk-indaco)' },
+            { id: 'inv', label: 'Investimenti', value: 550000, color: 'var(--pk-viola)' },
+            { id: 'dep', label: 'Deposito', value: 450000, color: 'var(--pk-acqua)' },
+            { id: 'rev', label: 'Revolut', value: 80000, color: 'var(--pk-arancio)' },
+            { id: 'banca', label: 'Banca', value: 87650, color: 'var(--pk-indaco)' },
           ]}
         />
       </Card>
@@ -485,7 +485,7 @@
             { id: 'bar', label: 'Bar e ristoranti', value: 18620, color: 'var(--pk-arancio)', icon: Utensils },
             { id: 'carb', label: 'Carburante', value: 8800, color: 'var(--pk-indaco)', icon: Fuel },
             { id: 'abb', label: 'Abbonamenti', value: 3700, color: 'var(--pk-cielo)', icon: Repeat },
-            { id: 'amo', label: 'Regali', value: 2600, color: 'var(--pk-magenta)', icon: Heart },
+            { id: 'regali', label: 'Regali', value: 2600, color: 'var(--pk-magenta)', icon: Heart },
           ]}
         />
       </Card>
@@ -514,7 +514,7 @@
       </Card>
       <Card>
         <p class="t-caption c-3">Esempio di stato vuoto in un grafico:</p>
-        <EmptyState icon={Car} title="Ancora nessuna valutazione" text="Inserisci il valore dall'app di Generali per vederlo accanto al versato." />
+        <EmptyState icon={Car} title="Ancora nessuna valutazione" text="Inserisci il valore dall'app dell'investimento per vederlo accanto al versato." />
       </Card>
     </div>
   </section>

@@ -44,7 +44,7 @@ Prima porta sul telefono i due file, per esempio con AirDrop o salvandoli in iCl
 Poi apri l'app e segui i passaggi:
 1. **Importa il foglio Excel** e scegli i due file. L'app legge il foglio direttamente sul telefono e non lo invia da nessuna parte.
 2. Tocca **Controlla il file**. L'app mostra quanti movimenti ha trovato ed elenca le eventuali incongruenze del foglio. Le importa così come sono.
-3. **Allinea i saldi**: apri le app di Intesa, Generali e Revolut e scrivi il saldo reale di ogni pocket. Per ogni differenza l'app crea una rettifica, esclusa dalle statistiche.
+3. **Allinea i saldi**: apri le app delle tue banche e di Revolut e scrivi il saldo reale di ogni pocket. Per ogni differenza l'app crea una rettifica, esclusa dalle statistiche.
 4. Aggiungi l'app alla schermata Home, fai il primo backup e, se vuoi, attiva il blocco con PIN.
 
 Non hai il foglio? Scegli **Parti da zero**, con o senza il file di configurazione.

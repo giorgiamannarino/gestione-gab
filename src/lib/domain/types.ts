@@ -18,7 +18,7 @@ export type PocketRole = 'main' | 'savings' | 'bills' | 'reserve' | 'investment'
 export interface Pocket {
   id: Id;
   name: string;
-  /** Nome della colonna nel file Excel (es. "ISP"), usato dall'importer. */
+  /** Nome della colonna nel file Excel (es. "CONTO"), usato dall'importer. */
   code?: string;
   groupId: Id;
   color: PaletteColor;
@@ -80,7 +80,7 @@ export interface Category {
 /**
  * Voce fissa mensile.
  * - debit: addebito in un giorno (DAS, abbonamenti), proposto da confermare.
- *   Con `toPocketId` è un giroconto programmato (es. Generali → Fondo Pensione dall'8 del mese).
+ *   Con `toPocketId` è un giroconto programmato (es. conto → Fondo Pensione dall'8 del mese).
  * - allocation: spostamento a inizio periodo (Revolut, bollette, FP/PAC).
  * - budget: somma che resta su un pocket (benzina), spese inserite a mano.
  */
@@ -159,7 +159,7 @@ export interface Settings {
   billBudget?: Cents;
   /** Pocket ETF dove si comprano le quote con il surplus netto alla chiusura del 23 dicembre (es. SWDA). */
   surplusEtfPocketId?: Id;
-  /** Pocket del fondo pensione (es. Allianz Insieme): versamenti ordinari e aggiuntivi. */
+  /** Pocket del fondo pensione: versamenti ordinari e aggiuntivi. */
   pensionPocketId?: Id;
   /** Versato sul fondo pensione per anno ("2025" → centesimi), scritto a mano quando i movimenti mancano. */
   pensionPaidByYear?: Record<string, Cents>;

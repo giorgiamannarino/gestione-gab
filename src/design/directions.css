@@ -29,14 +29,14 @@
   --warning: #9a6a00;
   --shadow: 0 1px 2px rgba(12, 14, 19, 0.04), 0 6px 20px rgba(12, 14, 19, 0.04);
   --tabbar: rgba(255, 255, 255, 0.86);
-  --c-intesa: #4c74d9;
-  --c-generali: #2f9486;
+  --c-banca: #4c74d9;
+  --c-deposito: #2f9486;
   --c-invest: #7d62cc;
   --c-revolut: #3d4454;
   --c-abb: #5f86d6;
   --c-pers: #b8622e;
   --c-casa: #2f8660;
-  --c-amo: #cc5f80;
+  --c-coppia: #cc5f80;
   --c-auto: #6b7891;
   --c-savings: #9a7210;
 }
@@ -54,14 +54,14 @@
   --warning: #e5b547;
   --shadow: none;
   --tabbar: rgba(20, 22, 27, 0.86);
-  --c-intesa: #7f9ef3;
-  --c-generali: #52c2b1;
+  --c-banca: #7f9ef3;
+  --c-deposito: #52c2b1;
   --c-invest: #a891ec;
   --c-revolut: #aab2c2;
   --c-abb: #8aa9ee;
   --c-pers: #ec9d6c;
   --c-casa: #62c394;
-  --c-amo: #ec86a4;
+  --c-coppia: #ec86a4;
   --c-auto: #98a4bc;
   --c-savings: #e3b64c;
 }
@@ -91,14 +91,14 @@
   --warning: #93660c;
   --shadow: 0 1px 2px rgba(40, 30, 10, 0.04), 0 8px 24px rgba(40, 30, 10, 0.04);
   --tabbar: rgba(255, 254, 251, 0.86);
-  --c-intesa: #4a7699;
-  --c-generali: #5a8a6c;
+  --c-banca: #4a7699;
+  --c-deposito: #5a8a6c;
   --c-invest: #86729f;
   --c-revolut: #4a4640;
   --c-abb: #6a8aac;
   --c-pers: #bd7650;
   --c-casa: #4c8263;
-  --c-amo: #b96f80;
+  --c-coppia: #b96f80;
   --c-auto: #857e72;
   --c-savings: #8f6c1d;
 }
@@ -116,14 +116,14 @@
   --warning: #ddb45c;
   --shadow: none;
   --tabbar: rgba(27, 26, 23, 0.86);
-  --c-intesa: #86acc9;
-  --c-generali: #8dbb9c;
+  --c-banca: #86acc9;
+  --c-deposito: #8dbb9c;
   --c-invest: #b3a1cb;
   --c-revolut: #cfc8bc;
   --c-abb: #9bb5cf;
   --c-pers: #dc9d7a;
   --c-casa: #8fc2a2;
-  --c-amo: #d99aa9;
+  --c-coppia: #d99aa9;
   --c-auto: #b3ab9e;
   --c-savings: #d8b060;
 }
@@ -154,14 +154,14 @@
   --shadow: 0 1px 2px rgba(18, 18, 40, 0.04), 0 8px 24px rgba(40, 30, 120, 0.05);
   --tabbar: rgba(255, 255, 255, 0.86);
   --hero-bg: linear-gradient(160deg, #eeebff 0%, #ffffff 70%);
-  --c-intesa: #4f6fe0;
-  --c-generali: #17857a;
+  --c-banca: #4f6fe0;
+  --c-deposito: #17857a;
   --c-invest: #8a5bd6;
   --c-revolut: #2d2d44;
   --c-abb: #5a7fe0;
   --c-pers: #c05b28;
   --c-casa: #1b8a5f;
-  --c-amo: #d44f86;
+  --c-coppia: #d44f86;
   --c-auto: #64708f;
   --c-savings: #9c6c08;
 }
@@ -180,14 +180,14 @@
   --shadow: none;
   --tabbar: rgba(19, 19, 28, 0.86);
   --hero-bg: radial-gradient(120% 90% at 0% 0%, rgba(125, 110, 255, 0.28) 0%, rgba(19, 19, 28, 0) 60%), #13131c;
-  --c-intesa: #8aa0ff;
-  --c-generali: #4fd1bd;
+  --c-banca: #8aa0ff;
+  --c-deposito: #4fd1bd;
   --c-invest: #b995ff;
   --c-revolut: #c4c4da;
   --c-abb: #93a9ff;
   --c-pers: #ff9f6e;
   --c-casa: #5ed6a2;
-  --c-amo: #ff82b4;
+  --c-coppia: #ff82b4;
   --c-auto: #a2abc6;
   --c-savings: #f2c14e;
 }

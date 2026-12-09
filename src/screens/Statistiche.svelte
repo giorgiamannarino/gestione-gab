@@ -206,7 +206,7 @@
             ...(vals.some((v) => v !== null) ? [{ id: 'r', name: 'Valore reale', color: 'var(--pk-ocra)', values: vals }] : []),
           ]}
         />
-        {#if !vals.some((v) => v !== null)}<p class="c-3 small hint">Aggiungi il valore dall'app di Generali per vederlo accanto al versato.</p>{/if}
+        {#if !vals.some((v) => v !== null)}<p class="c-3 small hint">Aggiungi il valore dall'app dell'investimento per vederlo accanto al versato.</p>{/if}
       </Card>
     {/each}
     <Button variant="secondary" block onclick={() => { valPocket = investments[0]!.id; valDate = app.today; valOpen = true; }}>
@@ -222,7 +222,7 @@
         <Chip label={inv.name} color={color(inv.color)} selected={valPocket === inv.id} onclick={() => (valPocket = inv.id)} />
       {/each}
     </div>
-    <TextField label="Valore dall'app di Generali" inputmode="decimal" placeholder="3.250,00" bind:value={valAmount} error={valError} />
+    <TextField label="Valore dall'app dell'investimento" inputmode="decimal" placeholder="3.250,00" bind:value={valAmount} error={valError} />
     <TextField label="Data" type="date" bind:value={valDate} />
     <Button size="lg" block onclick={saveValuation}>Salva</Button>
   </div>

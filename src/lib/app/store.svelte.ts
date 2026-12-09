@@ -432,7 +432,7 @@ class AppStore {
 
   async confirmDebit(r: Recurring, date: string, key: string): Promise<void> {
     if (r.toPocketId) {
-      // Giroconto programmato (es. Generali → Fondo Pensione).
+      // Giroconto programmato (es. conto → Fondo Pensione).
       await this.saveEntry({
         kind: 'transfer', date, amount: r.amount, fromPocketId: r.fromPocketId, splits: [{ pocketId: r.toPocketId, amount: r.amount }],
         description: r.name, categoryId: 'sys-transfer', source: 'recurring', autoKey: key,
@@ -651,10 +651,10 @@ class AppStore {
     return (id && this.activePockets.find((p) => p.id === id)) || this.investmentNamed(/\b(pac|etf|swda)\b|accumulo/i);
   }
 
-  /** Fondo pensione: quello scelto, o un investimento "pensione"/"Allianz". */
+  /** Fondo pensione: quello scelto, o un investimento che si chiama "pensione"/"FP". */
   get pensionPocket() {
     const id = this.data.settings.pensionPocketId;
-    return (id && this.activePockets.find((p) => p.id === id)) || this.investmentNamed(/pension|allianz|\bfp\b/i);
+    return (id && this.activePockets.find((p) => p.id === id)) || this.investmentNamed(/pension|previdenz|\bfp\b/i);
   }
 
   get cushion(): number {
