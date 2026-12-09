@@ -29,6 +29,11 @@ export interface PlanLine {
    */
   covers?: PlanLine[];
   base?: Cents;
+  /** Tetto massimo del pocket e suo saldo prima dello stipendio: si sposta al massimo tetto − saldo. */
+  cap?: Cents;
+  capBalance?: Cents;
+  /** Quanto si sposterebbe senza contare i soldi già sul pocket (ricarica, tetto). */
+  full?: Cents;
 }
 
 /** Quanto di uno spostamento va a ciascuna scadenza che contiene (da salvare nel giroconto). */
@@ -61,12 +66,30 @@ export function allocationAmount(mode: AllocationMode, target: Cents, info: { re
   }
 }
 
+/**
+ * Regola del tetto massimo: Δ = tetto − saldo attuale, diviso nel numero minimo di rate
+ * uguali che non superano la rata massima: N = ⌈Δ / rata⌉, rata del mese = Δ / N.
+ * Tetto raggiunto (Δ ≤ 0) → versamento sospeso. Rata massima 100 €: mancano 80 → 80;
+ * mancano 180 → 2 rate da 90; mancano 250 → 3 rate da 83,33.
+ * Si ricalcola ogni mese sul saldo reale, quindi i centesimi di arrotondamento si recuperano.
+ */
+export function capAmount(instalment: Cents, cap: Cents, balance: Cents): Cents {
+  const room = cap - balance;
+  if (room <= 0 || instalment <= 0) return 0;
+  const months = Math.ceil(room / instalment);
+  return Math.round(room / months);
+}
+
 export interface Plan {
   /** Spostamenti registrati da soli con lo stipendio (FP, PAC). */
   auto: PlanLine[];
   /** Checklist: spostamenti verso pocket Revolut. */
   revolut: PlanLine[];
   revolutTotal: Cents;
+  /** Bonifico verso Revolut se i pocket fossero vuoti (senza togliere i residui di ricariche e tetti). */
+  revolutFull: Cents;
+  /** Residui già presenti sui pocket Revolut con ricarica o tetto, prima dello stipendio. */
+  revolutResidual: Cents;
   /** Checklist: altri spostamenti (es. bollette). */
   others: PlanLine[];
   /** Checklist: accantonamenti per le scadenze (bollo, assicurazione…). */
@@ -81,7 +104,10 @@ export interface Plan {
   marginFromLeftover: Cents;
   /** Parte del margine da tenere dallo stipendio (margine − rimasto, mai negativo). */
   marginFromSalary: Cents;
-  /** Stipendio − fissi − margine da tenere dallo stipendio (mai negativo). */
+  /**
+   * Eccedenza (surplus): stipendio − (versamenti nei pocket + uscite fisse + margine rata bollette
+   * da tenere dallo stipendio), mai negativa.
+   */
   saveable: Cents;
   /** Quanto era rimasto sul conto principale prima dello stipendio. */
   leftover: Cents;
@@ -117,7 +143,8 @@ export function forecastAllocation(r: Recurring, all: Recurring[], pockets: Pock
   const target = recurringAmount(r, all, pockets);
   const mode: AllocationMode = r.mode ?? 'full';
   const extra = r.reserveExtra ?? DEFAULT_RESERVE_EXTRA;
-  return { mode, target, extra, balance, taken: takenSoFar, amount: allocationAmount(mode, target, { remaining: balance, taken: takenSoFar, extra }) };
+  const amount = allocationAmount(mode, target, { remaining: balance, taken: takenSoFar, extra });
+  return { mode, target, extra, balance, taken: takenSoFar, cap: r.cap, amount: r.cap === undefined ? amount : capAmount(amount, r.cap, balance) };
 }
 
 export function buildPlan(input: {
@@ -136,19 +163,26 @@ export function buildPlan(input: {
 }): Plan {
   const { recurring, pockets, mainPocketId } = input;
   const active = recurring.filter((r) => r.active).sort((a, b) => a.order - b.order);
-  const line = (r: Recurring): PlanLine => {
+  const byMode = (r: Recurring): PlanLine => {
     const target = recurringAmount(r, recurring, pockets);
     const base = { recurringId: r.id, name: r.name, fromPocketId: r.fromPocketId, toPocketId: r.toPocketId, target };
     const mode: AllocationMode = r.kind === 'allocation' && r.toPocketId ? (r.mode ?? 'full') : 'full';
     if (mode === 'topUp' && input.balancesBefore) {
       const remaining = input.balancesBefore.get(r.toPocketId!) ?? 0;
-      return { ...base, mode, remaining, amount: allocationAmount(mode, target, { remaining }) };
+      return { ...base, mode, remaining, full: target, amount: allocationAmount(mode, target, { remaining }) };
     }
     if (mode === 'reserve' && input.takenPrev) {
       const taken = input.takenPrev.get(r.toPocketId!) ?? 0;
       return { ...base, mode, taken, amount: allocationAmount(mode, target, { taken, extra: r.reserveExtra }) };
     }
     return { ...base, mode: 'full', amount: target };
+  };
+  // Tetto massimo: dopo la regola della voce, mai oltre quanto manca al tetto del pocket.
+  const line = (r: Recurring): PlanLine => {
+    const l = byMode(r);
+    if (r.kind !== 'allocation' || r.cap === undefined || !r.toPocketId || !input.balancesBefore) return l;
+    const capBalance = input.balancesBefore.get(r.toPocketId) ?? 0;
+    return { ...l, cap: r.cap, capBalance, full: l.full ?? l.amount, amount: capAmount(l.amount, r.cap, capBalance) };
   };
   const isRevolut = (id?: Id) => pockets.find((p) => p.id === id)?.isRevolut ?? false;
 
@@ -184,10 +218,18 @@ export function buildPlan(input: {
   const sum = (ls: PlanLine[]) => ls.reduce((a, l) => a + l.amount, 0);
   const fixedTotal = sum(auto) + sum(revolut) + sum(others) + sum(fromSalary) + sum(keep);
   const margin = splitMargin(input.safetyMargin, input.leftover);
+  // Residui sui pocket Revolut che riducono il bonifico (ricariche e tetti), un pocket una volta sola.
+  const residual = new Map<Id, Cents>();
+  for (const l of revolut) {
+    if (l.full === undefined || !l.toPocketId) continue;
+    residual.set(l.toPocketId, Math.max(0, l.remaining ?? l.capBalance ?? 0));
+  }
   return {
     auto,
     revolut,
     revolutTotal: sum(revolut),
+    revolutFull: sum(revolut) + revolut.reduce((a, l) => a + Math.max(0, (l.full ?? l.amount) - l.amount), 0),
+    revolutResidual: [...residual.values()].reduce((a, v) => a + v, 0),
     others,
     deadlines,
     keep,

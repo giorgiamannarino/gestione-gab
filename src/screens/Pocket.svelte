@@ -51,6 +51,14 @@
       <p class="c-3 small">Periodo {periodLabel(period)}</p>
     </section>
 
+    {#if pocket.role === 'main'}
+      <button class="surplus" onclick={() => router.go('/surplus')}>
+        <span class="srow"><span class="c-2">Cuscinetto liquido intoccabile</span><Amount cents={app.surplus.cushion} /></span>
+        <span class="srow strong"><span>Surplus disponibile</span><Amount cents={app.surplus.total} /></span>
+        <span class="c-3 small">Tocca per vedere avanzo bollette, quota fondo pensione ed ETF investibili.</span>
+      </button>
+    {/if}
+
     <div class="kpis">
       <div class="kpi"><span class="k">A inizio periodo</span><Amount cents={startBalance} /></div>
       <div class="kpi"><span class="k">Speso finora</span><Amount cents={st.spent} /></div>
@@ -59,7 +67,7 @@
     </div>
     {#if st.adjusted}<p class="c-3 small">Rettifiche nel periodo: {formatCents(st.adjusted, { signed: true })}.</p>{/if}
 
-    {#if pocket.isRevolut && forecast && allocation}
+    {#if (pocket.isRevolut || allocation?.cap !== undefined) && forecast && allocation}
       <Card title="Previsione per il {dayLabel(nextStart)}">
         <p class="forecast"><Amount cents={forecast.amount} size="lg" /> <span class="c-3 small">da spostare su {pocket.name}</span></p>
         <p class="why">
@@ -77,7 +85,11 @@
               Finora sono usciti {eur(forecast.taken)}, almeno quanto l'importo: sposterai esattamente quanto preso.
             {/if}
           {:else}
-            <strong>Importo pieno.</strong> Ogni mese si spostano {eur(forecast.target)}, qualunque cosa sia rimasta.
+            <strong>Importo pieno.</strong> Ogni mese si spostano {eur(forecast.target)}{forecast.cap === undefined ? ', qualunque cosa sia rimasta' : ''}.
+          {/if}
+          {#if forecast.cap !== undefined}
+            <strong>Tetto {eur(forecast.cap)}.</strong>
+            {#if balance >= forecast.cap}Il pocket è già al tetto: il versamento è sospeso.{:else}Al tetto mancano {eur(forecast.cap - balance)}, divisi in rate uguali non oltre {eur(forecast.target)}: si spostano {eur(forecast.amount)}.{/if}
           {/if}
         </p>
         <p class="disclaimer">
@@ -93,6 +105,26 @@
 {/if}
 
 <style>
+  .surplus {
+    display: grid;
+    gap: var(--sp-1);
+    width: 100%;
+    padding: var(--sp-4);
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-1), var(--card-ring);
+    text-align: left;
+  }
+  .srow {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--sp-3);
+  }
+  .srow.strong {
+    color: var(--positive);
+    font-weight: var(--fw-bold);
+  }
   .page {
     display: flex;
     flex-direction: column;

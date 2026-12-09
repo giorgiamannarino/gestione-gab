@@ -20,6 +20,7 @@
   import Riepilogo from './screens/Riepilogo.svelte';
   import Guida from './screens/Guida.svelte';
   import Pocket from './screens/Pocket.svelte';
+  import Surplus from './screens/Surplus.svelte';
 
   onMount(async () => {
     await app.init();
@@ -28,7 +29,7 @@
 
   const first = $derived(router.segments[0] ?? '');
   const tab = $derived<Tab>((['movimenti', 'piano', 'statistiche'].includes(first) ? first : 'home') as Tab);
-  const showTabs = $derived(!['impostazioni', 'riepilogo', 'guida'].includes(first));
+  const showTabs = $derived(!['impostazioni', 'riepilogo', 'guida', 'surplus'].includes(first));
 </script>
 
 {#if !app.ready}
@@ -61,6 +62,7 @@
           {:else if first === 'riepilogo'}<Riepilogo />
           {:else if first === 'guida'}<Guida />
           {:else if first === 'pocket'}{#key router.segments[1]}<Pocket />{/key}
+          {:else if first === 'surplus'}<Surplus />
           {:else}<Home />{/if}
         {/key}
         </div>

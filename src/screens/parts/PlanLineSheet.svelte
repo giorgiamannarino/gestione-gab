@@ -121,6 +121,18 @@
             <strong>Importo pieno.</strong> A ogni stipendio si spostano {eur(d.l.target)}, qualunque cosa sia rimasta sul pocket.
           {/if}
         </p>
+        {#if d.l.cap !== undefined && d.l.capBalance !== undefined}
+          {@const room = d.l.cap - d.l.capBalance}
+          <p class="c-2 small top">
+            <strong>Tetto {eur(d.l.cap)}.</strong> Prima dello stipendio su {d.to?.name} c'erano {eur(d.l.capBalance)}:
+            {#if room <= 0}il tetto è raggiunto, quindi il versamento è sospeso.
+            {:else}
+              {@const n = Math.ceil(room / Math.max(1, d.l.full ?? d.l.target))}
+              mancano {eur(room)} al tetto. Con una rata massima di {eur(d.l.full ?? d.l.target)} servono {n} {n === 1 ? 'mese' : 'mesi'}:
+              {n === 1 ? `si sposta tutta la differenza, ${eur(d.l.amount)}.` : `${eur(room)} ÷ ${n} = rate uguali da ${eur(d.l.amount)}.`}
+            {/if}
+          </p>
+        {/if}
         {#if d.l.covers}
           <p class="c-2 small top">
             Su {d.to?.name} accantoni anche delle scadenze, che in questo periodo chiedono {eur(d.coversSum)}.

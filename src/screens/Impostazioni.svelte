@@ -11,6 +11,7 @@
   import { formatDate, toISODate } from '../lib/domain/dates';
   import { euroInputError, formatCents, parseEuroInput } from '../lib/domain/money';
   import { DEFAULT_RESERVE_EXTRA } from '../lib/domain/plan';
+  import { DEFAULT_BILL_BUDGET } from '../lib/domain/surplus';
   import type { Category, Deadline, Id, PaletteColor, Pocket, Recurring } from '../lib/domain/types';
   import { biometricAvailable } from '../lib/security/biometric';
   import { lock } from '../lib/security/lock.svelte';
@@ -126,7 +127,7 @@
   }
 
   // ── Spese fisse ──
-  let recEdit = $state<(Recurring & { amountText: string; extraText: string }) | null>(null);
+  let recEdit = $state<(Recurring & { amountText: string; extraText: string; capText: string }) | null>(null);
   let recTried = $state(false);
   const recKinds = { debit: 'Addebito', allocation: 'Spostamento', budget: 'Budget' } as const;
   function editRecurring(r?: Recurring) {
@@ -135,18 +136,21 @@
       ...$state.snapshot(base),
       amountText: base.amount ? formatCents(base.amount, { symbol: false }) : '',
       extraText: formatCents(base.reserveExtra ?? DEFAULT_RESERVE_EXTRA, { symbol: false }),
+      capText: base.cap === undefined ? '' : formatCents(base.cap, { symbol: false }),
     };
     recTried = false;
   }
   // Gli errori compaiono mentre si scrive, o su tutti i campi dopo aver provato a salvare.
   const shown = (text: string, error: string, tried: boolean) => (text.trim() || tried ? error : '');
   const recErrors = $derived.by(() => {
-    if (!recEdit) return { name: '', amount: '', extra: '', day: '' };
+    if (!recEdit) return { name: '', amount: '', extra: '', day: '', cap: '' };
     const extraUsed = recEdit.kind === 'allocation' && recEdit.mode === 'reserve';
     return {
       name: recEdit.name.trim() ? '' : 'Scrivi il nome.',
       amount: recEdit.amountFromDebits ? '' : euroInputError(recEdit.amountText),
       extra: extraUsed ? euroInputError(recEdit.extraText, { allowZero: true }) : '',
+      // Vuoto = nessun tetto.
+      cap: recEdit.kind === 'allocation' ? euroInputError(recEdit.capText, { optional: true }) : '',
       day: recEdit.kind === 'debit' && recEdit.day !== undefined && !(Number.isInteger(recEdit.day) && recEdit.day >= 1 && recEdit.day <= 31) ? 'Scrivi un giorno da 1 a 31.' : '',
     };
   });
@@ -154,10 +158,11 @@
     if (!recEdit) return;
     recTried = true;
     if (Object.values(recErrors).some(Boolean)) return;
-    const { amountText, extraText, ...r } = recEdit;
+    const { amountText, extraText, capText, ...r } = recEdit;
     const amount = r.amountFromDebits ? 0 : (parseEuroInput(amountText) ?? 0);
     const reserveExtra = r.kind === 'allocation' && r.mode === 'reserve' ? (parseEuroInput(extraText) ?? undefined) : r.reserveExtra;
-    await app.put('recurring', { ...r, name: r.name.trim(), amount, reserveExtra, day: r.kind === 'debit' ? r.day : undefined, toPocketId: r.kind === 'budget' ? undefined : r.toPocketId, categoryId: r.kind === 'debit' && r.toPocketId ? undefined : r.categoryId });
+    const cap = r.kind === 'allocation' ? (parseEuroInput(capText) ?? undefined) : undefined;
+    await app.put('recurring', { ...r, name: r.name.trim(), amount, reserveExtra, cap, day: r.kind === 'debit' ? r.day : undefined, toPocketId: r.kind === 'budget' ? undefined : r.toPocketId, categoryId: r.kind === 'debit' && r.toPocketId ? undefined : r.categoryId });
     recEdit = null;
     showToast('Voce salvata', { tone: 'success' });
   }
@@ -167,11 +172,18 @@
   let margin = $state(formatCents(app.data.settings.safetyMargin, { symbol: false }));
   let billMonth = $state(app.data.settings.nextBill?.month ?? '');
   let billAmount = $state(app.data.settings.nextBill ? formatCents(app.data.settings.nextBill.amount, { symbol: false }) : '');
+  let cushion = $state(formatCents(app.cushion, { symbol: false }));
+  let billBudget = $state(formatCents(app.data.settings.billBudget ?? DEFAULT_BILL_BUDGET, { symbol: false }));
+  let revolutDay = $state(app.data.settings.revolutDay ? String(app.data.settings.revolutDay) : '');
   const genErrors = $derived({
     day: /^\s*\d{1,2}\s*$/.test(salaryDay) && Number(salaryDay) >= 1 && Number(salaryDay) <= 31 ? '' : 'Scrivi un giorno da 1 a 31.',
     // Vuoto = nessun margine.
     margin: euroInputError(margin, { optional: true, allowZero: true }),
     bill: euroInputError(billAmount, { optional: true }),
+    cushion: euroInputError(cushion, { allowZero: true }),
+    billBudget: euroInputError(billBudget, { allowZero: true }),
+    // Vuoto = nessun giorno: la checklist Revolut si sblocca con lo stipendio.
+    revolutDay: !revolutDay.trim() || (/^\s*\d{1,2}\s*$/.test(revolutDay) && Number(revolutDay) >= 1 && Number(revolutDay) <= 31) ? '' : 'Scrivi un giorno da 1 a 31, o lascia vuoto.',
   });
   async function saveGeneral() {
     if (Object.values(genErrors).some(Boolean)) {
@@ -179,7 +191,14 @@
       return;
     }
     const b = parseEuroInput(billAmount);
-    await app.updateSettings({ salaryDay: Number(salaryDay), safetyMargin: parseEuroInput(margin) ?? 0, nextBill: billMonth && b ? { month: billMonth, amount: b } : undefined });
+    await app.updateSettings({
+      salaryDay: Number(salaryDay),
+      safetyMargin: parseEuroInput(margin) ?? 0,
+      nextBill: billMonth && b ? { month: billMonth, amount: b } : undefined,
+      cushion: parseEuroInput(cushion) ?? undefined,
+      billBudget: parseEuroInput(billBudget) ?? undefined,
+      revolutDay: revolutDay.trim() ? Number(revolutDay) : undefined,
+    });
     showToast('Impostazioni salvate', { tone: 'success' });
   }
 
@@ -430,7 +449,7 @@
           {#each rs as r (r.id)}
             <ListRow
               title={r.name}
-              subtitle={[k === 'allocation' ? `${pocketName(r.fromPocketId)} → ${pocketName(r.toPocketId)}` : pocketName(r.fromPocketId), r.day ? `giorno ${r.day}` : '', r.auto ? 'automatico' : '', r.active ? '' : 'disattivato'].filter(Boolean).join(' · ')}
+              subtitle={[k === 'allocation' ? `${pocketName(r.fromPocketId)} → ${pocketName(r.toPocketId)}` : pocketName(r.fromPocketId), r.day ? `giorno ${r.day}` : '', r.cap !== undefined ? `tetto ${formatCents(r.cap)}` : '', r.auto ? 'automatico' : '', r.active ? '' : 'disattivato'].filter(Boolean).join(' · ')}
               onclick={() => editRecurring(r)}
             >
               {#snippet trailing()}
@@ -465,7 +484,23 @@
     <Card>
       <div class="stack">
         <TextField label="Giorno dello stipendio" inputmode="numeric" bind:value={salaryDay} error={genErrors.day} hint="Il periodo va da questo giorno al giorno prima del mese dopo." />
-        <TextField label="Margine di sicurezza su {app.mainPocket?.name ?? 'conto principale'}" inputmode="decimal" bind:value={margin} error={genErrors.margin} hint="Resta sempre sul conto: non viene proposto come risparmio." />
+        <TextField label="Margine rata bollette da lasciare su {app.mainPocket?.name ?? 'conto principale'}" inputmode="decimal" bind:value={margin} error={genErrors.margin} hint="Quota fissa per gli addebiti diretti SDD (es. bollette ENI): resta sempre sul conto e non entra nell'eccedenza." />
+        <TextField label="Cuscinetto liquido intoccabile su {app.mainPocket?.name ?? 'conto principale'}" inputmode="decimal" bind:value={cushion} error={genErrors.cushion} hint="Riserva permanente: quello che c'è oltre è il Surplus." />
+        <TextField label="Budget bollette a bimestre" inputmode="decimal" bind:value={billBudget} error={genErrors.billBudget} hint="Confrontato con le bollette reali: la differenza è l'avanzo bollette del Surplus." />
+        <TextField label="Giorno del bonifico verso Revolut (facoltativo)" inputmode="numeric" bind:value={revolutDay} error={genErrors.revolutDay} hint="Es. 23: fino a quel giorno la checklist Revolut resta bloccata, anche se lo stipendio arriva prima." />
+        <p class="flabel">Quote ETF della chiusura del 23 dicembre, su</p>
+        <div class="chips">
+          {#each app.activePockets.filter((pk) => pk.id !== app.mainPocket?.id) as pk (pk.id)}
+            <Chip label={pk.name} color={color(pk.color)} selected={app.etfPocket?.id === pk.id} onclick={() => app.updateSettings({ surplusEtfPocketId: pk.id })} />
+          {/each}
+        </div>
+        <p class="flabel">Fondo pensione (versamenti ordinari e aggiuntivi)</p>
+        <div class="chips">
+          {#each app.activePockets.filter((pk) => pk.id !== app.mainPocket?.id) as pk (pk.id)}
+            <Chip label={pk.name} color={color(pk.color)} selected={app.pensionPocket?.id === pk.id} onclick={() => app.updateSettings({ pensionPocketId: pk.id })} />
+          {/each}
+        </div>
+        <p class="c-3 small">Gli avanzi restano su {app.mainPocket?.name ?? 'conto principale'} nel Surplus: il 23 dicembre il 33% del versato dell'anno prima va al fondo pensione, il resto in quote ETF.</p>
         <p class="flabel">"Oggi puoi spendere" in Home, su</p>
         <div class="chips">
           <Chip label="Nessuno" selected={app.data.settings.dailyPocketId === 'none'} onclick={() => app.updateSettings({ dailyPocketId: 'none' })} />
@@ -608,6 +643,14 @@
             <TextField label="Extra quando è stato preso meno dell'importo" inputmode="decimal" bind:value={recEdit.extraText} error={shown(recEdit.extraText, recErrors.extra, recTried)} />
           {/if}
         {/if}
+        <TextField
+          label="Tetto massimo del pocket (facoltativo)"
+          inputmode="decimal"
+          placeholder="1.000,00"
+          bind:value={recEdit.capText}
+          error={shown(recEdit.capText, recErrors.cap, recTried)}
+          hint="L'importo diventa la rata massima: quanto manca al tetto si divide nel minor numero di rate uguali (mancano 180 → 2 da 90). A tetto raggiunto si sospende."
+        />
       {/if}
       {#if recEdit.kind === 'debit'}
         <TextField label="Giorno di addebito" inputmode="numeric" value={recEdit.day ? String(recEdit.day) : ''} oninput={(e) => { const v = (e.currentTarget as HTMLInputElement).value.trim(); recEdit!.day = v ? Number(v) : undefined; }} error={recErrors.day} hint="Il giorno in cui te lo propongo da confermare." />

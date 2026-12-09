@@ -58,6 +58,7 @@
 
   <details>
     <summary>Il Piano di inizio mese</summary>
+    <p><strong>Check di inizio mese</strong>: prima che arrivi lo stipendio il Piano chiede quanto sarà e i saldi residui dei pocket Revolut. Mostra subito l'anteprima dell'eccedenza e il bonifico verso Revolut, già tolti i residui dei pocket con ricarica o tetto: "Fai bonifico a Revolut di X invece di Y perché hai già Z residui nei Pocket". Se un saldo scritto è diverso da quello dell'app, alla registrazione dello stipendio viene allineato con una rettifica.</p>
     <p>Quando arriva lo stipendio lo scrivi nel Piano. L'app registra l'entrata su {main} e, da soli, gli spostamenti <strong>automatici</strong>. Poi ti mostra una checklist: spuntando una voce registri il giroconto.</p>
     <p>Ogni spostamento ha una <strong>modalità</strong>:</p>
     <ul>
@@ -65,16 +66,25 @@
       <li><strong>Ricarica</strong>: sposta solo quanto manca rispetto a quello che è rimasto sul pocket prima dello stipendio. Se basta già: "già a posto".</li>
       <li><strong>Riserva</strong>: se nel periodo prima non è stato preso nulla sposta metà; se è stato preso meno dell'importo reintegra quanto preso più un extra; altrimenti reintegra quanto preso.</li>
     </ul>
+    <p>Uno spostamento può avere un <strong>tetto massimo</strong> del pocket (es. Salute: tetto 1.000 €, rata massima 100 €/mese). Quanto manca al tetto (Δ = tetto − saldo) si divide nel minor numero di rate uguali che non superano la rata: N = Δ / 100 arrotondato per eccesso, rata = Δ / N. Mancano 80 € → 1 rata da 80; 180 € → 2 rate da 90; 250 € → 3 rate da 83,33. A tetto raggiunto il versamento è sospeso. Con rata uguale al tetto (es. Principale, tetto 300 €) si rabbocca ogni mese quanto manca.</p>
+    <p>Se imposti il <strong>giorno del bonifico verso Revolut</strong> (es. il 23), fino a quel giorno la checklist Revolut resta bloccata anche se lo stipendio arriva prima, e gli importi si calcolano con i saldi dei pocket di quel giorno.</p>
     {#if allocations.length}
       <p>Le tue voci:</p>
       <ul class="values">
         {#each allocations as r (r.id)}
-          <li>{r.name}: {eur(recurringAmount(r, app.data.recurring, app.data.pockets))} → {pName(r.toPocketId)} · {modeText(r.mode)}{r.mode === 'reserve' ? ` (extra ${eur(r.reserveExtra ?? 10000)})` : ''}{r.auto ? ' · automatico' : ''}</li>
+          <li>{r.name}: {eur(recurringAmount(r, app.data.recurring, app.data.pockets))} → {pName(r.toPocketId)} · {modeText(r.mode)}{r.mode === 'reserve' ? ` (extra ${eur(r.reserveExtra ?? 10000)})` : ''}{r.cap !== undefined ? ` · tetto ${eur(r.cap)}` : ''}{r.auto ? ' · automatico' : ''}</li>
         {/each}
       </ul>
     {/if}
-    <p><strong>Puoi mettere da parte</strong> = stipendio − fissi e pocket − la parte di margine di sicurezza{st.safetyMargin ? ` (${eur(st.safetyMargin)})` : ''} non già coperta. Viene proposto come giroconto verso {reserve}.</p>
-    <p>Quello che era rimasto su {main} prima dello stipendio conta per il margine: con margine 50 € e 20 € rimasti, dallo stipendio se ne tengono solo 30. Se ne erano rimasti 60, 50 restano come margine e i 10 in più li puoi aggiungere al risparmio.</p>
+    <p><strong>Eccedenza</strong> = stipendio − (versamenti nei pocket + uscite fisse + la parte del margine rata bollette{st.safetyMargin ? ` (${eur(st.safetyMargin)})` : ''} non già coperta). Il <strong>margine rata bollette</strong> resta sempre su {main} per gli addebiti diretti SDD (es. bollette ENI).</p>
+    <p>L'eccedenza resta su {main}. Tutto quello che c'è su {main} oltre il <strong>cuscinetto liquido intoccabile</strong> ({eur(app.cushion)}) è il <strong>Surplus</strong>: avanzi delle bollette, resti del piano ETF a quote intere, eccedenze degli stipendi. Toccandolo (dalla pagina di {main} o dal Piano) si scompone in tre parti:</p>
+    <ul>
+      <li><strong>Avanzo bollette</strong>: budget a bimestre (100 €/mese) meno le bollette pagate da {main}; resta su {main} come margine tecnico.</li>
+      <li><strong>Quota fondo pensione</strong>: il 33% di quanto versato sul fondo pensione nell'anno solare precedente (il rimborso IRPEF stimato), da versare entro il 23 dicembre. 1.200 € → 396 €; l'anno dopo 1.596 € → 526,68 €.</li>
+      <li><strong>Netto investibile</strong>: il resto, per comprare il massimo di quote intere ETF il 23 dicembre.</li>
+    </ul>
+    <p>La <strong>chiusura del 23 dicembre</strong> ha tre passi: controllo che su {main} restino cuscinetto + avanzo bollette, bonifico della quota sul fondo pensione, acquisto delle quote intere ETF.</p>
+    <p>Quello che era rimasto su {main} prima dello stipendio conta per il margine: con margine 50 € e 20 € rimasti, dallo stipendio se ne tengono solo 30. Se ne erano rimasti 60, 50 restano come margine e i 10 in più li puoi aggiungere al risparmio ({reserve}).</p>
     <p>Abbonamenti: l'importo si calcola da solo sommando gli addebiti del pocket più i loro arrotondamenti, così non va mai in rosso.</p>
   </details>
 

@@ -8,6 +8,7 @@ import { formatCents } from '../domain/money';
 import { buildAdjustment, buildEntry, type Ctx, type EntryInput } from '../domain/transactions';
 import { DEFAULT_SETTINGS, type AppData, type Deadline, type Id, type Recurring, type Settings, type Transaction } from '../domain/types';
 import { buildPlan, coveredDeadlines, type PlanLine } from '../domain/plan';
+import { billLeftover, DEFAULT_BILL_BUDGET, DEFAULT_CUSHION, pensionQuota, surplusBreakdown } from '../domain/surplus';
 import { daysBetween, deadlineInstalment, nextYear } from '../domain/planning';
 import { addMonths, billAvailable, billExpectedIn, billReferencePeriod, splitBill } from '../domain/stats';
 import {
@@ -524,12 +525,24 @@ class AppStore {
     return line.covers?.length && manualAmount < line.amount ? 'partial' : 'manual';
   }
 
-  planFor(salary: number) {
+  /**
+   * Piano del periodo. `balancesNow`: saldi dei pocket scritti a mano nel check di inizio mese,
+   * al posto di quelli dell'app (solo prima dello stipendio).
+   */
+  planFor(salary: number, balancesNow?: Map<Id, number>) {
     const main = this.mainPocket;
     const salaryTx = this.salaryTx;
     // Saldi prima dello stipendio: stabili anche mentre si spuntano le voci della checklist.
-    const before = salaryTx ? this.balancesBeforeTx(salaryTx) : this.balances;
-    const leftover = main ? (before.get(main.id) ?? 0) : 0;
+    const known = salaryTx ? this.balancesBeforeTx(salaryTx) : this.balances;
+    const before = new Map(known);
+    // Pocket Revolut con il giorno del bonifico: contano i saldi di quel giorno, non quelli allo stipendio.
+    const revolutDate = salaryTx ? this.revolutDate : null;
+    if (revolutDate) {
+      const atTransfer = this.today < revolutDate ? this.balances : balances(this.data.pockets, this.data.transactions, addDays(revolutDate, -1));
+      for (const p of this.data.pockets) if (p.isRevolut) before.set(p.id, atTransfer.get(p.id) ?? 0);
+    }
+    for (const [id, v] of balancesNow ?? []) before.set(id, v);
+    const leftover = main ? (known.get(main.id) ?? 0) : 0;
     // Uscite di ogni pocket nel periodo precedente (spese, arrotondamenti, giroconti; non le rettifiche).
     const prev = shiftPeriod(this.period, -1, this.data.settings.salaryDay);
     const takenPrev = new Map<Id, number>();
@@ -548,26 +561,35 @@ class AppStore {
     return balances(this.data.pockets, this.data.transactions.filter((t) => t.date < tx.date || (t.date === tx.date && t.createdAt < tx.createdAt)));
   }
 
-  /** Registra lo stipendio e gli spostamenti automatici (FP, PAC). */
-  async registerSalary(amount: number, date: string): Promise<void> {
+  /**
+   * Registra lo stipendio e gli spostamenti automatici (FP, PAC). `realBalances`: saldi residui
+   * scritti nel check di inizio mese; se diversi da quelli dell'app si allineano prima con una rettifica.
+   */
+  async registerSalary(amount: number, date: string, realBalances?: Map<Id, number>): Promise<void> {
     const main = this.mainPocket;
     if (!main) return;
     const key = this.period.key;
     const db = this.db!;
     const ctx = this.ctx();
+    const adjCategory = this.data.categories.find((c) => c.system === 'adjustment')?.id;
+    const adjustments = [...(realBalances ?? [])]
+      .map(([id, value]) => buildAdjustment(id, this.balances.get(id) ?? 0, value, date, ctx, adjCategory))
+      .filter((t): t is Transaction => !!t);
     const txs: Transaction[] = [
+      ...adjustments,
       buildEntry({ kind: 'income', date, amount, toPocketId: main.id, description: 'Stipendio', categoryId: this.data.settings.salaryCategoryId, source: 'plan', autoKey: `salary:${key}` }, ctx),
     ];
-    const plan = this.planFor(amount);
+    const plan = this.planFor(amount, realBalances);
     for (const l of plan.auto) {
       if (!l.toPocketId || l.amount <= 0) continue;
       txs.push(buildEntry({ kind: 'transfer', date, amount: l.amount, fromPocketId: l.fromPocketId, splits: [{ pocketId: l.toPocketId, amount: l.amount }], description: l.name, categoryId: 'sys-transfer', source: 'plan', autoKey: `plan:${l.recurringId}:${key}`, deadlines: coveredDeadlines(l) }, ctx));
     }
-    // Garantisce l'ordine: stipendio prima degli spostamenti.
+    // Garantisce l'ordine: rettifiche, poi stipendio, poi spostamenti.
     txs.forEach((t, i) => (t.createdAt += i));
     await putTransactions(db, txs);
     await this.reload();
-    showToast(`Stipendio di ${formatCents(amount)} registrato`, {
+    const aligned = adjustments.length ? ` e ${adjustments.length === 1 ? '1 saldo allineato' : `${adjustments.length} saldi allineati`}` : '';
+    showToast(`Stipendio di ${formatCents(amount)} registrato${aligned}`, {
       tone: 'success',
       undo: async () => {
         for (const t of txs) await deleteTransaction(db, t.id);
@@ -576,10 +598,116 @@ class AppStore {
     });
   }
 
+  // ── Bonifico verso Revolut in un giorno fisso ──
+
+  /** Giorno del bonifico verso Revolut nel periodo (es. il 23 anche se lo stipendio arriva il 15). */
+  get revolutDate(): string | null {
+    const day = this.data.settings.revolutDay;
+    if (!day) return null;
+    for (let d = this.period.start; d <= this.period.end; d = addDays(d, 1)) if (Number(d.slice(8)) === day) return d;
+    return null;
+  }
+
+  /** Prima del giorno del bonifico la checklist Revolut è bloccata. */
+  get revolutLocked(): boolean {
+    const d = this.revolutDate;
+    return !!d && this.today < d;
+  }
+
+  // ── Surplus: cuscinetto, avanzo bollette, fondo pensione (33%), ETF ──
+
+  private investmentNamed(re: RegExp) {
+    return this.activePockets.find((p) => p.role === 'investment' && re.test(p.name));
+  }
+
+  /** Dove si comprano le quote ETF alla chiusura: quello scelto, o un investimento PAC/ETF/SWDA. */
+  get etfPocket() {
+    const id = this.data.settings.surplusEtfPocketId;
+    return (id && this.activePockets.find((p) => p.id === id)) || this.investmentNamed(/\b(pac|etf|swda)\b|accumulo/i);
+  }
+
+  /** Fondo pensione: quello scelto, o un investimento "pensione"/"Allianz". */
+  get pensionPocket() {
+    const id = this.data.settings.pensionPocketId;
+    return (id && this.activePockets.find((p) => p.id === id)) || this.investmentNamed(/pension|allianz|\bfp\b/i);
+  }
+
+  get cushion(): number {
+    return this.data.settings.cushion ?? DEFAULT_CUSHION;
+  }
+
+  /**
+   * Versato sul fondo pensione in un anno solare: ordinari (giroconti verso il pocket) ed extra
+   * (versamenti aggiuntivi registrati dal Surplus). Il valore scritto a mano, se c'è, vale per il totale.
+   */
+  pensionYear(year: number) {
+    const pocket = this.pensionPocket;
+    let ordinary = 0;
+    let extra = 0;
+    if (pocket) {
+      for (const t of this.data.transactions) {
+        if (!t.date.startsWith(`${year}-`) || t.kind === 'adjustment' || t.kind === 'roundup') continue;
+        const into = paidIn(t, pocket.id);
+        if (!into) continue;
+        if (t.autoKey?.startsWith('pension-pay:')) extra += into;
+        else ordinary += into;
+      }
+    }
+    const manual = this.data.settings.pensionPaidByYear?.[String(year)];
+    return { year, ordinary, extra, fromData: ordinary + extra, manual, paid: manual ?? ordinary + extra };
+  }
+
+  /** Bollette pagate dal conto principale (categoria Bollette), per l'avanzo bollette. */
+  get mainBills() {
+    const main = this.mainPocket?.id;
+    if (!main) return [];
+    return this.data.transactions
+      .filter((t) => t.kind === 'expense' && t.categoryId === 'bollette')
+      .map((t) => ({ date: t.date, amount: -(t.legs.find((l) => l.pocketId === main)?.amount ?? 0) }))
+      .filter((b) => b.amount > 0);
+  }
+
+  /** Surplus del conto principale e sua scomposizione, con i dati per la chiusura del 23 dicembre. */
+  get surplus() {
+    const year = Number(this.today.slice(0, 4));
+    const prev = this.pensionYear(year - 1);
+    const current = this.pensionYear(year);
+    const quota = pensionQuota(prev.paid);
+    const bills = billLeftover(this.mainBills, this.data.settings.billBudget ?? DEFAULT_BILL_BUDGET);
+    const breakdown = surplusBreakdown({
+      balance: this.mainPocket ? (this.balances.get(this.mainPocket.id) ?? 0) : 0,
+      cushion: this.cushion,
+      billLeftover: bills.total,
+      pensionDue: quota - current.extra,
+    });
+    const etfBuys = this.data.transactions.filter((t) => t.autoKey?.startsWith('etf-buy:') && t.date.startsWith(`${year}-`));
+    return { ...breakdown, year, prev, current, quota, pensionToPay: Math.max(0, quota - current.extra), billRows: bills.rows, billTotal: bills.total, etfBuys };
+  }
+
+  /** Chiusura annuale, passo 2: versamento aggiuntivo dal conto principale al fondo pensione. */
+  async payPension(amount: number, date: string): Promise<void> {
+    const main = this.mainPocket;
+    const to = this.pensionPocket;
+    if (!main || !to || amount <= 0) return;
+    await this.saveEntry({ kind: 'transfer', date, amount, fromPocketId: main.id, splits: [{ pocketId: to.id, amount }], description: 'Versamento aggiuntivo fondo pensione', categoryId: 'sys-transfer', source: 'plan', autoKey: `pension-pay:${date}:${Date.now()}` });
+  }
+
+  /** Chiusura annuale, passo 3: acquisto di quote intere ETF con il surplus netto. */
+  async buyEtf(shares: number, price: number, date: string): Promise<void> {
+    const main = this.mainPocket;
+    const to = this.etfPocket;
+    const amount = shares * price;
+    if (!main || !to || amount <= 0) return;
+    if (this.data.settings.etfPrice !== price) await saveSettings(this.db!, { ...($state.snapshot(this.data.settings) as Settings), etfPrice: price });
+    await this.saveEntry({ kind: 'transfer', date, amount, fromPocketId: main.id, splits: [{ pocketId: to.id, amount }], description: `Acquisto ${shares} ${shares === 1 ? 'quota' : 'quote'} ETF`, categoryId: 'sys-transfer', source: 'plan', autoKey: `etf-buy:${date}:${Date.now()}` });
+  }
+
   /** Spunta/de-spunta una voce della checklist: registra o elimina il giroconto. */
   async togglePlanTransfer(line: PlanLine, date: string): Promise<void> {
     const key = `plan:${line.recurringId}:${this.period.key}`;
     const status = this.planStatus(line);
+    // Revolut prima del giorno del bonifico: bloccato.
+    if (this.revolutLocked && this.data.pockets.find((p) => p.id === line.toPocketId)?.isRevolut) return;
     // Fatto con un giroconto dai Movimenti: togliere o rimettere la spunta non crea né cancella giroconti.
     if (status === 'manual') return this.setPlanIgnored(line, true);
     if (status === 'ignored') return this.setPlanIgnored(line, false);
@@ -649,6 +777,11 @@ class AppStore {
     location.hash = '';
     location.reload();
   }
+}
+
+/** Quanto è entrato in un pocket con un movimento. */
+function paidIn(t: Transaction, pocketId: Id): number {
+  return t.legs.find((l) => l.pocketId === pocketId && l.amount > 0)?.amount ?? 0;
 }
 
 export const app = new AppStore();

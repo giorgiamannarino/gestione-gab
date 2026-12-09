@@ -109,6 +109,11 @@ export interface Recurring {
   mode?: 'topUp' | 'reserve';
   /** Riserve: extra da aggiungere quando è stato preso meno dell'importo (default 100 €). */
   reserveExtra?: Cents;
+  /**
+   * Spostamenti: tetto massimo del pocket di destinazione. Si sposta al massimo quanto manca
+   * per arrivarci (tetto − saldo prima dello stipendio); a tetto raggiunto il versamento è sospeso.
+   */
+  cap?: Cents;
   active: boolean;
   order: number;
 }
@@ -123,7 +128,7 @@ export interface Valuation {
 export interface Settings {
   salaryDay: number;
   salaryCategoryId?: Id;
-  /** Margine che resta sempre su Intesa. */
+  /** Margine rata bollette: resta sempre sul conto principale per gli addebiti diretti (SDD). */
   safetyMargin: Cents;
   /**
    * Prossima bolletta stimata. `month` è il mese di calendario atteso; se a fine periodo
@@ -142,6 +147,23 @@ export interface Settings {
   planIgnored?: string[];
   /** Scadenze annuali o una tantum (bollo, assicurazione, università…). */
   deadlines?: Deadline[];
+  /** Cuscinetto liquido intoccabile sul conto principale (default 5.000 €): non entra nel surplus. */
+  cushion?: Cents;
+  /** Budget bollette a bimestre (default 200 €): il confronto con le bollette reali fa l'avanzo bollette. */
+  billBudget?: Cents;
+  /** Pocket ETF dove si comprano le quote con il surplus netto alla chiusura del 23 dicembre (es. SWDA). */
+  surplusEtfPocketId?: Id;
+  /** Pocket del fondo pensione (es. Allianz Insieme): versamenti ordinari e aggiuntivi. */
+  pensionPocketId?: Id;
+  /** Versato sul fondo pensione per anno ("2025" → centesimi), scritto a mano quando i movimenti mancano. */
+  pensionPaidByYear?: Record<string, Cents>;
+  /** Ultimo prezzo di una quota ETF scritto alla chiusura annuale. */
+  etfPrice?: Cents;
+  /**
+   * Giorno del bonifico verso Revolut (es. 23): prima di quel giorno la checklist Revolut è
+   * bloccata e gli importi si calcolano con i saldi dei pocket del giorno del bonifico.
+   */
+  revolutDay?: number;
 }
 
 export interface Deadline {

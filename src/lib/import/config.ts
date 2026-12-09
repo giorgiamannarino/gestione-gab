@@ -140,6 +140,7 @@ export function parseConfig(raw: unknown): AppConfig {
       auto: f.automatico === true || undefined,
       mode: parseMode(f.modalita, where),
       reserveExtra: f.extra === undefined ? undefined : euro(f.extra, where),
+      cap: f.tetto === undefined ? undefined : euro(f.tetto, where),
       active: f.attivo !== false,
       order: i,
     };
