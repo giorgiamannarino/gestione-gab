@@ -147,15 +147,23 @@ export interface Settings {
   planIgnored?: string[];
   /** Scadenze annuali o una tantum (bollo, assicurazione, università…). */
   deadlines?: Deadline[];
-  /** Eccedenza: pocket su cui va la metà per l'acquisto extra di ETF (default: un investimento PAC/ETF). */
+  /** Cuscinetto liquido intoccabile sul conto principale (default 5.000 €): non entra nel surplus. */
+  cushion?: Cents;
+  /** Budget bollette a bimestre (default 200 €): il confronto con le bollette reali fa l'avanzo bollette. */
+  billBudget?: Cents;
+  /** Pocket ETF dove si comprano le quote con il surplus netto alla chiusura del 23 dicembre (es. SWDA). */
   surplusEtfPocketId?: Id;
-  /** Pocket del fondo pensione per il versamento aggiuntivo di dicembre (default: un investimento "Pensione"). */
+  /** Pocket del fondo pensione (es. Allianz Insieme): versamenti ordinari e aggiuntivi. */
   pensionPocketId?: Id;
+  /** Versato sul fondo pensione per anno ("2025" → centesimi), scritto a mano quando i movimenti mancano. */
+  pensionPaidByYear?: Record<string, Cents>;
+  /** Ultimo prezzo di una quota ETF scritto alla chiusura annuale. */
+  etfPrice?: Cents;
   /**
-   * Metà dell'eccedenza per il fondo pensione, accantonata sul conto principale fino al
-   * versamento di dicembre: periodo ("2026-09") → centesimi.
+   * Giorno del bonifico verso Revolut (es. 23): prima di quel giorno la checklist Revolut è
+   * bloccata e gli importi si calcolano con i saldi dei pocket del giorno del bonifico.
    */
-  pensionAccruals?: Record<string, Cents>;
+  revolutDay?: number;
 }
 
 export interface Deadline {

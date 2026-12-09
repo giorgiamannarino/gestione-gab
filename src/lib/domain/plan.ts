@@ -67,23 +67,17 @@ export function allocationAmount(mode: AllocationMode, target: Cents, info: { re
 }
 
 /**
- * Regola del tetto massimo: Δ = tetto − saldo attuale.
- * Δ ≤ 0 → versamento sospeso; 0 < Δ < rata → solo Δ; Δ ≥ rata → rata piena (mai oltre).
- * Tetto 1.000 €, rata 100 €: saldo 930 → 70; saldo 650 → 100 per 3 mesi, poi 50.
+ * Regola del tetto massimo: Δ = tetto − saldo attuale, diviso nel numero minimo di rate
+ * uguali che non superano la rata massima: N = ⌈Δ / rata⌉, rata del mese = Δ / N.
+ * Tetto raggiunto (Δ ≤ 0) → versamento sospeso. Rata massima 100 €: mancano 80 → 80;
+ * mancano 180 → 2 rate da 90; mancano 250 → 3 rate da 83,33.
+ * Si ricalcola ogni mese sul saldo reale, quindi i centesimi di arrotondamento si recuperano.
  */
 export function capAmount(instalment: Cents, cap: Cents, balance: Cents): Cents {
   const room = cap - balance;
-  return room <= 0 ? 0 : Math.min(instalment, room);
-}
-
-/** Quota dell'eccedenza destinata all'acquisto extra di ETF; il resto va al fondo pensione. */
-export const SURPLUS_ETF_SHARE = 0.5;
-
-/** Eccedenza divisa 50% ETF / 50% fondo pensione (il centesimo dispari va agli ETF). */
-export function splitSurplus(surplus: Cents): { etf: Cents; pension: Cents } {
-  const s = Math.max(0, surplus);
-  const etf = Math.round(s * SURPLUS_ETF_SHARE);
-  return { etf, pension: s - etf };
+  if (room <= 0 || instalment <= 0) return 0;
+  const months = Math.ceil(room / instalment);
+  return Math.round(room / months);
 }
 
 export interface Plan {

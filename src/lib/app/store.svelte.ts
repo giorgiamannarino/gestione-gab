@@ -7,7 +7,8 @@ import { addDays, monthName, today, periodOf, shiftPeriod, type Period } from '.
 import { formatCents } from '../domain/money';
 import { buildAdjustment, buildEntry, type Ctx, type EntryInput } from '../domain/transactions';
 import { DEFAULT_SETTINGS, type AppData, type Deadline, type Id, type Recurring, type Settings, type Transaction } from '../domain/types';
-import { buildPlan, coveredDeadlines, splitSurplus, type PlanLine } from '../domain/plan';
+import { buildPlan, coveredDeadlines, type PlanLine } from '../domain/plan';
+import { billLeftover, DEFAULT_BILL_BUDGET, DEFAULT_CUSHION, pensionQuota, surplusBreakdown } from '../domain/surplus';
 import { daysBetween, deadlineInstalment, nextYear } from '../domain/planning';
 import { addMonths, billAvailable, billExpectedIn, billReferencePeriod, splitBill } from '../domain/stats';
 import {
@@ -533,9 +534,15 @@ class AppStore {
     const salaryTx = this.salaryTx;
     // Saldi prima dello stipendio: stabili anche mentre si spuntano le voci della checklist.
     const known = salaryTx ? this.balancesBeforeTx(salaryTx) : this.balances;
-    const before = balancesNow ? new Map([...known, ...balancesNow]) : known;
-    // Le quote per il fondo pensione restano sul conto principale ma non sono avanzo.
-    const leftover = main ? (before.get(main.id) ?? 0) - this.pensionHeldBefore(salaryTx) : 0;
+    const before = new Map(known);
+    // Pocket Revolut con il giorno del bonifico: contano i saldi di quel giorno, non quelli allo stipendio.
+    const revolutDate = salaryTx ? this.revolutDate : null;
+    if (revolutDate) {
+      const atTransfer = this.today < revolutDate ? this.balances : balances(this.data.pockets, this.data.transactions, addDays(revolutDate, -1));
+      for (const p of this.data.pockets) if (p.isRevolut) before.set(p.id, atTransfer.get(p.id) ?? 0);
+    }
+    for (const [id, v] of balancesNow ?? []) before.set(id, v);
+    const leftover = main ? (known.get(main.id) ?? 0) : 0;
     // Uscite di ogni pocket nel periodo precedente (spese, arrotondamenti, giroconti; non le rettifiche).
     const prev = shiftPeriod(this.period, -1, this.data.settings.salaryDay);
     const takenPrev = new Map<Id, number>();
@@ -591,123 +598,116 @@ class AppStore {
     });
   }
 
-  // ── Eccedenza: 50% acquisto extra ETF, 50% fondo pensione ──
+  // ── Bonifico verso Revolut in un giorno fisso ──
+
+  /** Giorno del bonifico verso Revolut nel periodo (es. il 23 anche se lo stipendio arriva il 15). */
+  get revolutDate(): string | null {
+    const day = this.data.settings.revolutDay;
+    if (!day) return null;
+    for (let d = this.period.start; d <= this.period.end; d = addDays(d, 1)) if (Number(d.slice(8)) === day) return d;
+    return null;
+  }
+
+  /** Prima del giorno del bonifico la checklist Revolut è bloccata. */
+  get revolutLocked(): boolean {
+    const d = this.revolutDate;
+    return !!d && this.today < d;
+  }
+
+  // ── Surplus: cuscinetto, avanzo bollette, fondo pensione (33%), ETF ──
 
   private investmentNamed(re: RegExp) {
     return this.activePockets.find((p) => p.role === 'investment' && re.test(p.name));
   }
 
-  /** Dove va la metà ETF dell'eccedenza: quello scelto, un investimento PAC/ETF, altrimenti i risparmi. */
+  /** Dove si comprano le quote ETF alla chiusura: quello scelto, o un investimento PAC/ETF/SWDA. */
   get etfPocket() {
     const id = this.data.settings.surplusEtfPocketId;
-    return (id && this.activePockets.find((p) => p.id === id)) || this.investmentNamed(/\b(pac|etf)\b|accumulo/i) || this.savingsTarget;
+    return (id && this.activePockets.find((p) => p.id === id)) || this.investmentNamed(/\b(pac|etf|swda)\b|accumulo/i);
   }
 
-  /** Fondo pensione del versamento aggiuntivo di dicembre: quello scelto, o un investimento "pensione". */
+  /** Fondo pensione: quello scelto, o un investimento "pensione"/"Allianz". */
   get pensionPocket() {
     const id = this.data.settings.pensionPocketId;
     return (id && this.activePockets.find((p) => p.id === id)) || this.investmentNamed(/pension|allianz|\bfp\b/i);
   }
 
-  /** Versamenti aggiuntivi al fondo pensione registrati dal Piano. */
-  get pensionPayments(): Transaction[] {
-    return this.data.transactions.filter((t) => t.autoKey?.startsWith('pension-pay:'));
+  get cushion(): number {
+    return this.data.settings.cushion ?? DEFAULT_CUSHION;
   }
 
   /**
-   * Contatore di fine anno: quote per il fondo pensione accantonate sul conto principale
-   * mese dopo mese, meno i versamenti aggiuntivi già fatti. `held` = pronto da versare.
+   * Versato sul fondo pensione in un anno solare: ordinari (giroconti verso il pocket) ed extra
+   * (versamenti aggiuntivi registrati dal Surplus). Il valore scritto a mano, se c'è, vale per il totale.
    */
-  get pensionFund() {
-    const accruals = Object.entries(this.data.settings.pensionAccruals ?? {})
-      .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([period, amount]) => ({ period, amount }));
-    const accrued = accruals.reduce((a, x) => a + x.amount, 0);
-    const paid = this.pensionPayments.reduce((a, t) => a + paidIn(t), 0);
-    // Quote dopo l'ultimo versamento: quelle che compongono l'importo pronto da versare.
-    const last = this.pensionPayments.map((t) => t.date).sort().at(-1);
-    const lastKey = last ? periodOf(last, this.data.settings.salaryDay).key : '';
-    const pending = accruals.filter((x) => x.period > lastKey);
-    return { accruals, pending, accrued, paid, held: Math.max(0, accrued - paid) };
+  pensionYear(year: number) {
+    const pocket = this.pensionPocket;
+    let ordinary = 0;
+    let extra = 0;
+    if (pocket) {
+      for (const t of this.data.transactions) {
+        if (!t.date.startsWith(`${year}-`) || t.kind === 'adjustment' || t.kind === 'roundup') continue;
+        const into = paidIn(t, pocket.id);
+        if (!into) continue;
+        if (t.autoKey?.startsWith('pension-pay:')) extra += into;
+        else ordinary += into;
+      }
+    }
+    const manual = this.data.settings.pensionPaidByYear?.[String(year)];
+    return { year, ordinary, extra, fromData: ordinary + extra, manual, paid: manual ?? ordinary + extra };
   }
 
-  /** Quote per il fondo pensione sul conto principale subito prima dello stipendio del periodo. */
-  private pensionHeldBefore(salaryTx?: Transaction): number {
-    const accrued = Object.entries(this.data.settings.pensionAccruals ?? {})
-      .filter(([k]) => k < this.period.key)
-      .reduce((a, [, v]) => a + v, 0);
-    const paid = this.pensionPayments
-      .filter((t) => !salaryTx || t.date < salaryTx.date || (t.date === salaryTx.date && t.createdAt < salaryTx.createdAt))
-      .reduce((a, t) => a + paidIn(t), 0);
-    return Math.max(0, accrued - paid);
+  /** Bollette pagate dal conto principale (categoria Bollette), per l'avanzo bollette. */
+  get mainBills() {
+    const main = this.mainPocket?.id;
+    if (!main) return [];
+    return this.data.transactions
+      .filter((t) => t.kind === 'expense' && t.categoryId === 'bollette')
+      .map((t) => ({ date: t.date, amount: -(t.legs.find((l) => l.pocketId === main)?.amount ?? 0) }))
+      .filter((b) => b.amount > 0);
   }
 
-  /** Eccedenza del periodo già ripartita (con il giroconto ETF o la quota per il fondo pensione). */
-  get surplusDone(): boolean {
-    const key = this.period.key;
-    return this.data.settings.pensionAccruals?.[key] !== undefined || !!this.txByKey(`plan:save:${key}`);
-  }
-
-  /**
-   * Ripartisce l'eccedenza: metà spostata sul pocket ETF (acquisto extra oltre al PAC),
-   * metà lasciata sul conto principale e contata per il versamento al fondo pensione di dicembre.
-   */
-  async registerSurplus(total: number, date: string): Promise<void> {
-    const main = this.mainPocket;
-    const etfPocket = this.etfPocket;
-    if (!main || total <= 0 || this.surplusDone) return;
-    const key = this.period.key;
-    const db = this.db!;
-    const { etf, pension } = splitSurplus(total);
-    const txs = etf > 0 && etfPocket
-      ? [buildEntry({ kind: 'transfer', date, amount: etf, fromPocketId: main.id, splits: [{ pocketId: etfPocket.id, amount: etf }], description: 'Eccedenza: acquisto extra ETF', categoryId: 'sys-transfer', source: 'plan', autoKey: `plan:save:${key}` }, this.ctx())]
-      : [];
-    const before = $state.snapshot(this.data.settings) as Settings;
-    await putTransactions(db, txs);
-    await saveSettings(db, { ...before, pensionAccruals: { ...(before.pensionAccruals ?? {}), [key]: pension } });
-    await this.reload();
-    showToast(`Eccedenza ripartita: ${formatCents(etf)} ETF, ${formatCents(pension)} fondo pensione`, {
-      tone: 'success',
-      undo: async () => {
-        for (const t of txs) await deleteTransaction(db, t.id);
-        await saveSettings(db, before);
-        await this.reload();
-      },
+  /** Surplus del conto principale e sua scomposizione, con i dati per la chiusura del 23 dicembre. */
+  get surplus() {
+    const year = Number(this.today.slice(0, 4));
+    const prev = this.pensionYear(year - 1);
+    const current = this.pensionYear(year);
+    const quota = pensionQuota(prev.paid);
+    const bills = billLeftover(this.mainBills, this.data.settings.billBudget ?? DEFAULT_BILL_BUDGET);
+    const breakdown = surplusBreakdown({
+      balance: this.mainPocket ? (this.balances.get(this.mainPocket.id) ?? 0) : 0,
+      cushion: this.cushion,
+      billLeftover: bills.total,
+      pensionDue: quota - current.extra,
     });
+    const etfBuys = this.data.transactions.filter((t) => t.autoKey?.startsWith('etf-buy:') && t.date.startsWith(`${year}-`));
+    return { ...breakdown, year, prev, current, quota, pensionToPay: Math.max(0, quota - current.extra), billRows: bills.rows, billTotal: bills.total, etfBuys };
   }
 
-  /** Annulla la ripartizione del periodo: toglie il giroconto ETF e la quota per il fondo pensione. */
-  async undoSurplus(): Promise<void> {
-    const key = this.period.key;
-    const db = this.db!;
-    const tx = this.txByKey(`plan:save:${key}`);
-    const removed = tx ? await deleteTransaction(db, tx.id) : [];
-    const before = $state.snapshot(this.data.settings) as Settings;
-    const { [key]: _drop, ...rest } = before.pensionAccruals ?? {};
-    await saveSettings(db, { ...before, pensionAccruals: rest });
-    await this.reload();
-    showToast('Ripartizione annullata', {
-      undo: async () => {
-        if (removed.length) await restoreTransactions(db, removed);
-        await saveSettings(db, before);
-        await this.reload();
-      },
-    });
-  }
-
-  /** Versamento aggiuntivo di dicembre: giroconto di tutto l'accantonato dal conto principale al fondo pensione. */
-  async payPension(date: string): Promise<void> {
+  /** Chiusura annuale, passo 2: versamento aggiuntivo dal conto principale al fondo pensione. */
+  async payPension(amount: number, date: string): Promise<void> {
     const main = this.mainPocket;
     const to = this.pensionPocket;
-    const amount = this.pensionFund.held;
     if (!main || !to || amount <= 0) return;
     await this.saveEntry({ kind: 'transfer', date, amount, fromPocketId: main.id, splits: [{ pocketId: to.id, amount }], description: 'Versamento aggiuntivo fondo pensione', categoryId: 'sys-transfer', source: 'plan', autoKey: `pension-pay:${date}:${Date.now()}` });
+  }
+
+  /** Chiusura annuale, passo 3: acquisto di quote intere ETF con il surplus netto. */
+  async buyEtf(shares: number, price: number, date: string): Promise<void> {
+    const main = this.mainPocket;
+    const to = this.etfPocket;
+    const amount = shares * price;
+    if (!main || !to || amount <= 0) return;
+    if (this.data.settings.etfPrice !== price) await saveSettings(this.db!, { ...($state.snapshot(this.data.settings) as Settings), etfPrice: price });
+    await this.saveEntry({ kind: 'transfer', date, amount, fromPocketId: main.id, splits: [{ pocketId: to.id, amount }], description: `Acquisto ${shares} ${shares === 1 ? 'quota' : 'quote'} ETF`, categoryId: 'sys-transfer', source: 'plan', autoKey: `etf-buy:${date}:${Date.now()}` });
   }
 
   /** Spunta/de-spunta una voce della checklist: registra o elimina il giroconto. */
   async togglePlanTransfer(line: PlanLine, date: string): Promise<void> {
     const key = `plan:${line.recurringId}:${this.period.key}`;
     const status = this.planStatus(line);
+    // Revolut prima del giorno del bonifico: bloccato.
+    if (this.revolutLocked && this.data.pockets.find((p) => p.id === line.toPocketId)?.isRevolut) return;
     // Fatto con un giroconto dai Movimenti: togliere o rimettere la spunta non crea né cancella giroconti.
     if (status === 'manual') return this.setPlanIgnored(line, true);
     if (status === 'ignored') return this.setPlanIgnored(line, false);
@@ -779,9 +779,9 @@ class AppStore {
   }
 }
 
-/** Quanto è entrato con un giroconto (la sua gamba positiva). */
-function paidIn(t: Transaction): number {
-  return t.legs.find((l) => l.amount > 0)?.amount ?? 0;
+/** Quanto è entrato in un pocket con un movimento. */
+function paidIn(t: Transaction, pocketId: Id): number {
+  return t.legs.find((l) => l.pocketId === pocketId && l.amount > 0)?.amount ?? 0;
 }
 
 export const app = new AppStore();

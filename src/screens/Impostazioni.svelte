@@ -11,6 +11,7 @@
   import { formatDate, toISODate } from '../lib/domain/dates';
   import { euroInputError, formatCents, parseEuroInput } from '../lib/domain/money';
   import { DEFAULT_RESERVE_EXTRA } from '../lib/domain/plan';
+  import { DEFAULT_BILL_BUDGET } from '../lib/domain/surplus';
   import type { Category, Deadline, Id, PaletteColor, Pocket, Recurring } from '../lib/domain/types';
   import { biometricAvailable } from '../lib/security/biometric';
   import { lock } from '../lib/security/lock.svelte';
@@ -171,11 +172,18 @@
   let margin = $state(formatCents(app.data.settings.safetyMargin, { symbol: false }));
   let billMonth = $state(app.data.settings.nextBill?.month ?? '');
   let billAmount = $state(app.data.settings.nextBill ? formatCents(app.data.settings.nextBill.amount, { symbol: false }) : '');
+  let cushion = $state(formatCents(app.cushion, { symbol: false }));
+  let billBudget = $state(formatCents(app.data.settings.billBudget ?? DEFAULT_BILL_BUDGET, { symbol: false }));
+  let revolutDay = $state(app.data.settings.revolutDay ? String(app.data.settings.revolutDay) : '');
   const genErrors = $derived({
     day: /^\s*\d{1,2}\s*$/.test(salaryDay) && Number(salaryDay) >= 1 && Number(salaryDay) <= 31 ? '' : 'Scrivi un giorno da 1 a 31.',
     // Vuoto = nessun margine.
     margin: euroInputError(margin, { optional: true, allowZero: true }),
     bill: euroInputError(billAmount, { optional: true }),
+    cushion: euroInputError(cushion, { allowZero: true }),
+    billBudget: euroInputError(billBudget, { allowZero: true }),
+    // Vuoto = nessun giorno: la checklist Revolut si sblocca con lo stipendio.
+    revolutDay: !revolutDay.trim() || (/^\s*\d{1,2}\s*$/.test(revolutDay) && Number(revolutDay) >= 1 && Number(revolutDay) <= 31) ? '' : 'Scrivi un giorno da 1 a 31, o lascia vuoto.',
   });
   async function saveGeneral() {
     if (Object.values(genErrors).some(Boolean)) {
@@ -183,7 +191,14 @@
       return;
     }
     const b = parseEuroInput(billAmount);
-    await app.updateSettings({ salaryDay: Number(salaryDay), safetyMargin: parseEuroInput(margin) ?? 0, nextBill: billMonth && b ? { month: billMonth, amount: b } : undefined });
+    await app.updateSettings({
+      salaryDay: Number(salaryDay),
+      safetyMargin: parseEuroInput(margin) ?? 0,
+      nextBill: billMonth && b ? { month: billMonth, amount: b } : undefined,
+      cushion: parseEuroInput(cushion) ?? undefined,
+      billBudget: parseEuroInput(billBudget) ?? undefined,
+      revolutDay: revolutDay.trim() ? Number(revolutDay) : undefined,
+    });
     showToast('Impostazioni salvate', { tone: 'success' });
   }
 
@@ -470,19 +485,22 @@
       <div class="stack">
         <TextField label="Giorno dello stipendio" inputmode="numeric" bind:value={salaryDay} error={genErrors.day} hint="Il periodo va da questo giorno al giorno prima del mese dopo." />
         <TextField label="Margine rata bollette da lasciare su {app.mainPocket?.name ?? 'conto principale'}" inputmode="decimal" bind:value={margin} error={genErrors.margin} hint="Quota fissa per gli addebiti diretti SDD (es. bollette ENI): resta sempre sul conto e non entra nell'eccedenza." />
-        <p class="flabel">Eccedenza: metà per l'acquisto extra di ETF, su</p>
+        <TextField label="Cuscinetto liquido intoccabile su {app.mainPocket?.name ?? 'conto principale'}" inputmode="decimal" bind:value={cushion} error={genErrors.cushion} hint="Riserva permanente: quello che c'è oltre è il Surplus." />
+        <TextField label="Budget bollette a bimestre" inputmode="decimal" bind:value={billBudget} error={genErrors.billBudget} hint="Confrontato con le bollette reali: la differenza è l'avanzo bollette del Surplus." />
+        <TextField label="Giorno del bonifico verso Revolut (facoltativo)" inputmode="numeric" bind:value={revolutDay} error={genErrors.revolutDay} hint="Es. 23: fino a quel giorno la checklist Revolut resta bloccata, anche se lo stipendio arriva prima." />
+        <p class="flabel">Quote ETF della chiusura del 23 dicembre, su</p>
         <div class="chips">
           {#each app.activePockets.filter((pk) => pk.id !== app.mainPocket?.id) as pk (pk.id)}
             <Chip label={pk.name} color={color(pk.color)} selected={app.etfPocket?.id === pk.id} onclick={() => app.updateSettings({ surplusEtfPocketId: pk.id })} />
           {/each}
         </div>
-        <p class="flabel">Eccedenza: metà per il fondo pensione, versata a dicembre su</p>
+        <p class="flabel">Fondo pensione (versamenti ordinari e aggiuntivi)</p>
         <div class="chips">
           {#each app.activePockets.filter((pk) => pk.id !== app.mainPocket?.id) as pk (pk.id)}
             <Chip label={pk.name} color={color(pk.color)} selected={app.pensionPocket?.id === pk.id} onclick={() => app.updateSettings({ pensionPocketId: pk.id })} />
           {/each}
         </div>
-        <p class="c-3 small">Fino a dicembre la quota per il fondo pensione resta su {app.mainPocket?.name ?? 'conto principale'}: il Piano tiene il conto di quanto hai accumulato.</p>
+        <p class="c-3 small">Gli avanzi restano su {app.mainPocket?.name ?? 'conto principale'} nel Surplus: il 23 dicembre il 33% del versato dell'anno prima va al fondo pensione, il resto in quote ETF.</p>
         <p class="flabel">"Oggi puoi spendere" in Home, su</p>
         <div class="chips">
           <Chip label="Nessuno" selected={app.data.settings.dailyPocketId === 'none'} onclick={() => app.updateSettings({ dailyPocketId: 'none' })} />
@@ -631,7 +649,7 @@
           placeholder="1.000,00"
           bind:value={recEdit.capText}
           error={shown(recEdit.capText, recErrors.cap, recTried)}
-          hint="A tetto raggiunto il versamento si sospende; se manca meno dell'importo sposto solo la differenza."
+          hint="L'importo diventa la rata massima: quanto manca al tetto si divide nel minor numero di rate uguali (mancano 180 → 2 da 90). A tetto raggiunto si sospende."
         />
       {/if}
       {#if recEdit.kind === 'debit'}

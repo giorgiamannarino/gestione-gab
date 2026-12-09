@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { balances, balanceSeries, sumBalances } from '../../src/lib/domain/balances';
 import { periodLabel, periodOf, shiftPeriod } from '../../src/lib/domain/dates';
-import { buildPlan, capAmount, coveredDeadlines, forecastAllocation, recurringAmount, splitMargin, splitSurplus } from '../../src/lib/domain/plan';
+import { buildPlan, capAmount, coveredDeadlines, forecastAllocation, recurringAmount, splitMargin } from '../../src/lib/domain/plan';
+import { billLeftover, bimesterOf, pensionQuota, surplusBreakdown, wholeShares } from '../../src/lib/domain/surplus';
 import { addMonths, billAvailable, billExpectedIn, billReferencePeriod, billShortfall, budgetSpent, dailySpending, dueDebits, pocketPeriodStats, spendingByCategory, splitBill, totalSpending } from '../../src/lib/domain/stats';
 import { buildAdjustment, buildEntry, roundupPreview, roundupTxFor } from '../../src/lib/domain/transactions';
 import { ctx, pockets, recurring, tx } from './fixtures';
@@ -263,26 +264,39 @@ describe('piano di inizio mese', () => {
     expect(buildPlan({ salary: 234500, recurring: rec, pockets, mainPocketId: 'main', safetyMargin: 0, leftover: 0 }).saveable).toBe(114196);
   });
 
-  describe('tetto massimo del pocket (tetto 1.000 €, rata 100 €)', () => {
-    it('Δ ≤ 0 → sospeso; 0 < Δ < rata → solo Δ; Δ ≥ rata → rata piena', () => {
+  describe('tetto massimo del pocket: rate uguali (Salute, tetto 1.000 €, rata max 100 €)', () => {
+    it('tetto raggiunto o superato → versamento sospeso', () => {
       expect(capAmount(10000, 100000, 100000)).toBe(0);
       expect(capAmount(10000, 100000, 120000)).toBe(0);
-      expect(capAmount(10000, 100000, 93000)).toBe(7000);
-      expect(capAmount(10000, 100000, 65000)).toBe(10000);
     });
 
-    it('saldo 650 → 100 € per 3 mesi, 50 € il 4° mese, poi sospeso', () => {
-      let balance = 65000;
-      const moves: number[] = [];
-      for (let i = 0; i < 5; i++) {
-        const a = capAmount(10000, 100000, balance);
-        moves.push(a);
-        balance += a;
+    it('mancano 80 → 1 rata da 80; 180 → 2 rate da 90; 250 → 3 rate da 83,33', () => {
+      expect(capAmount(10000, 100000, 92000)).toBe(8000);
+      expect(capAmount(10000, 100000, 82000)).toBe(9000);
+      expect(capAmount(10000, 100000, 75000)).toBe(8333);
+    });
+
+    it('mese dopo mese si arriva esattamente al tetto senza mai superare la rata', () => {
+      for (const start of [75000, 65000, 0, 99999]) {
+        let balance = start;
+        const moves: number[] = [];
+        for (let i = 0; i < 12 && balance < 100000; i++) {
+          const a = capAmount(10000, 100000, balance);
+          expect(a).toBeLessThanOrEqual(10000);
+          moves.push(a);
+          balance += a;
+        }
+        expect(balance).toBe(100000);
+        expect(moves.length).toBe(Math.ceil((100000 - start) / 10000));
       }
-      expect(moves).toEqual([10000, 10000, 10000, 5000, 0]);
     });
 
-    it("nel piano: si sposta solo quanto manca al tetto e il resto va nell'eccedenza", () => {
+    it('rata uguale al tetto (Principale, tetto 300) → rabbocca quanto manca', () => {
+      expect(capAmount(30000, 30000, 12000)).toBe(18000);
+      expect(capAmount(30000, 30000, 31000)).toBe(0);
+    });
+
+    it("nel piano: rata uguale e il resto va nell'eccedenza", () => {
       const rec = recurring.map((r) => (r.id === 'l' ? { ...r, cap: 20000 } : r));
       const p = buildPlan({ salary: 234500, recurring: rec, pockets, mainPocketId: 'main', safetyMargin: 0, leftover: 0, balancesBefore: new Map([['love', 18000]]) });
       const l = p.revolut.find((x) => x.recurringId === 'l')!;
@@ -299,7 +313,7 @@ describe('piano di inizio mese', () => {
 
     it('previsione nella pagina del pocket', () => {
       const r = { ...recurring.find((x) => x.id === 'l')!, cap: 20000 };
-      expect(forecastAllocation(r, recurring, pockets, 19000, 0).amount).toBe(1000);
+      expect(forecastAllocation(r, recurring, pockets, 13000, 0).amount).toBe(3500); // mancano 70 → 2 rate da 35
       expect(forecastAllocation(r, recurring, pockets, 25000, 0).amount).toBe(0);
     });
   });
@@ -311,13 +325,6 @@ describe('piano di inizio mese', () => {
     expect(p.revolutTotal).toBe(91700); // X
     expect(p.revolutResidual).toBe(2000); // Z
     expect(p.saveable).toBe(99196 + 2000); // W in più nell'eccedenza
-  });
-
-  it('eccedenza divisa 50% ETF / 50% fondo pensione', () => {
-    expect(splitSurplus(99196)).toEqual({ etf: 49598, pension: 49598 });
-    expect(splitSurplus(101)).toEqual({ etf: 51, pension: 50 });
-    expect(splitSurplus(0)).toEqual({ etf: 0, pension: 0 });
-    expect(splitSurplus(-500)).toEqual({ etf: 0, pension: 0 });
   });
 });
 
@@ -425,5 +432,42 @@ describe('statistiche', () => {
     expect(due.map((d) => [d.recurring.id, d.date])).toEqual([['tax', '2030-01-23'], ['net', '2030-01-25'], ['tv', '2030-02-17']]);
     const done = [tx({ date: '2030-01-23', kind: 'expense', autoKey: 'rec:tax:2030-01', legs: [{ pocketId: 'main', amount: -2604 }] })];
     expect(dueDebits(recurring, done, p, '2030-01-23')).toEqual([]);
+  });
+});
+
+describe('surplus del conto principale', () => {
+  it('cuscinetto 5.000 su un saldo di 7.000 → surplus 2.000', () => {
+    expect(surplusBreakdown({ balance: 700000, cushion: 500000, billLeftover: 0, pensionDue: 0 })).toMatchObject({ total: 200000, etf: 200000 });
+    expect(surplusBreakdown({ balance: 400000, cushion: 500000, billLeftover: 2000, pensionDue: 39600 })).toMatchObject({ total: 0, bills: 0, pension: 0, etf: 0 });
+  });
+
+  it('surplus netto = surplus − avanzo bollette − quota fondo pensione', () => {
+    expect(surplusBreakdown({ balance: 700000, cushion: 500000, billLeftover: 2000, pensionDue: 39600 })).toEqual({
+      balance: 700000, cushion: 500000, total: 200000, bills: 2000, pension: 39600, etf: 158400,
+    });
+    // Avanzo bollette negativo: non riserva nulla.
+    expect(surplusBreakdown({ balance: 700000, cushion: 500000, billLeftover: -1500, pensionDue: 0 }).bills).toBe(0);
+    // Surplus che non basta: le parti si fermano al totale.
+    expect(surplusBreakdown({ balance: 520000, cushion: 500000, billLeftover: 5000, pensionDue: 39600 })).toMatchObject({ bills: 5000, pension: 15000, etf: 0 });
+  });
+
+  it('avanzo bollette: budget 200 a bimestre, 180 → +20, 215 → −15', () => {
+    expect(bimesterOf('2026-11-20')).toBe('2026-B6');
+    const r = billLeftover([{ date: '2026-03-10', amount: 18000 }, { date: '2026-05-10', amount: 12000 }, { date: '2026-06-02', amount: 9500 }], 20000);
+    expect(r.rows.map((x) => x.diff)).toEqual([2000, -1500]);
+    expect(r.total).toBe(500);
+  });
+
+  it('fondo pensione, effetto volano del 33%: 396 → 526,68 → 569,80', () => {
+    expect(pensionQuota(120000)).toBe(39600);
+    expect(pensionQuota(120000 + 39600)).toBe(52668);
+    expect(pensionQuota(120000 + 52668)).toBe(56980);
+    expect(pensionQuota(-1)).toBe(0);
+  });
+
+  it('quote intere: floor(surplus netto / prezzo), il resto resta sul conto', () => {
+    expect(wholeShares(158400, 12800)).toEqual({ shares: 12, cost: 153600, rest: 4800 });
+    expect(wholeShares(10000, 12800)).toEqual({ shares: 0, cost: 0, rest: 10000 });
+    expect(wholeShares(10000, 0)).toEqual({ shares: 0, cost: 0, rest: 10000 });
   });
 });

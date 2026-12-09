@@ -177,6 +177,13 @@
       </InlineMessage>
     {/if}
 
+    {#if app.mainPocket && app.today.slice(5) >= '12-16' && (app.surplus.pensionToPay > 0 || !app.surplus.etfBuys.length)}
+      <InlineMessage tone="info" title="Chiusura annuale del 23 dicembre">
+        Fondo pensione {formatCents(app.surplus.pensionToPay)} e quote ETF con il surplus netto di {app.mainPocket.name}.
+        {#snippet action()}<Button variant="secondary" onclick={() => router.go('/surplus')}>Apri il surplus</Button>{/snippet}
+      </InlineMessage>
+    {/if}
+
     {#if !salaryDone && app.mainPocket}
       <InlineMessage tone="info" title="Check di inizio mese: quanto sarà lo stipendio?">
         Scrivilo nel piano con i saldi residui dei pocket Revolut: vedi subito il bonifico verso Revolut e l'eccedenza. All'arrivo lo registri e gli spostamenti fissi si preparano da soli.
