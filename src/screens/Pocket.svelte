@@ -55,7 +55,8 @@
       <button class="surplus" onclick={() => router.go('/surplus')}>
         <span class="srow"><span class="c-2">Cuscinetto liquido intoccabile</span><Amount cents={app.surplus.cushion} /></span>
         <span class="srow strong"><span>Surplus disponibile</span><Amount cents={app.surplus.total} /></span>
-        <span class="c-3 small">Tocca per vedere avanzo bollette, quota fondo pensione ed ETF investibili.</span>
+        <span class="srow bills"><span>di cui Fondo bollette</span><Amount cents={app.surplus.bills} /></span>
+        <span class="c-3 small">Tocca per vedere fondo bollette, quota fondo pensione ed ETF investibili.</span>
       </button>
     {/if}
 
@@ -120,6 +121,14 @@
     justify-content: space-between;
     align-items: baseline;
     gap: var(--sp-3);
+  }
+  .srow.bills {
+    padding: 2px var(--sp-2);
+    margin: 0 calc(-1 * var(--sp-2));
+    border-radius: var(--r-sm, 8px);
+    background: var(--accent-soft, var(--surface-2));
+    color: var(--accent-ink);
+    font-weight: var(--fw-medium);
   }
   .srow.strong {
     color: var(--positive);

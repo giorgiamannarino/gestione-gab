@@ -6,6 +6,7 @@
   import { monthName, periodLabel } from '../lib/domain/dates';
   import type { Id } from '../lib/domain/types';
   import type { Plan, PlanLine } from '../lib/domain/plan';
+  import { wholeShares } from '../lib/domain/surplus';
   import { billShortfall } from '../lib/domain/stats';
   import { color, icon } from '../lib/ui/icons';
   import { privacy } from '../lib/ui/privacy.svelte';
@@ -81,6 +82,22 @@
   const preview = $derived(!salaryTx && estimate > 0 ? app.planFor(estimate, checkBalances) : null);
 
   const surplus = $derived(app.surplus);
+
+  // ── Acquisti a quote intere (es. PAC): budget massimo, si segna il costo vero ──
+  const shareLines = $derived(plan.others.filter((l) => l.buyDay));
+  const otherLines = $derived(plan.others.filter((l) => !l.buyDay));
+  let priceInputs = $state<Record<Id, string>>({});
+  let costInputs = $state<Record<Id, string>>({});
+  const priceText = (id: Id) => priceInputs[id] ?? (app.data.settings.etfPrice ? formatCents(app.data.settings.etfPrice, { symbol: false }) : '');
+  const priceError = (id: Id) => euroInputError(priceText(id), { optional: true });
+  const costError = (id: Id) => euroInputError(costInputs[id] ?? '', { optional: true });
+  function shareBuy(l: PlanLine) {
+    const price = priceError(l.recurringId) ? 0 : (parseEuroInput(priceText(l.recurringId)) ?? 0);
+    const b = wholeShares(l.amount, price);
+    const custom = costError(l.recurringId) ? null : parseEuroInput(costInputs[l.recurringId] ?? '');
+    return { ...b, price, total: custom ?? b.cost };
+  }
+  const moved = (t: { legs: { amount: number }[] }) => t.legs.find((x) => x.amount > 0)?.amount ?? 0;
   const revolutDate = $derived(app.revolutDate);
   const dayLabel = (d: string) => `${Number(d.slice(8))} ${monthName(Number(d.slice(5, 7)))}`;
 
@@ -184,9 +201,50 @@
       </Card>
     {/if}
 
-    {#if plan.others.length}
+    {#if shareLines.length}
+      <Card title="Acquisto quote">
+        <p class="c-3 small">L'importo è il budget massimo: segna quanto sono costate le quote, la differenza resta su {app.mainPocket.name} nel Surplus.</p>
+        {#each shareLines as l (l.recurringId)}
+          {@const tx = app.txByKey(`plan:${l.recurringId}:${key}`)}
+          {@const day = app.dayInPeriod(l.buyDay ?? 0)}
+          <div class="share">
+            <div class="line">
+              <span class="tick" class:on={!!tx} aria-hidden="true">{#if tx}<Check size={14} strokeWidth={3} />{/if}</span>
+              <span class="lname">
+                {l.name}
+                <span class="topup">budget {eur(l.amount)} · acquisto {day ? `il ${dayLabel(day)}` : `il giorno ${l.buyDay}`} su {pocket(l.toPocketId)?.name}</span>
+              </span>
+              <Amount cents={tx ? moved(tx) : l.amount} tone={tx ? 'muted' : 'default'} />
+            </div>
+            {#if tx}
+              <p class="c-2 small">{tx.description}: {eur(moved(tx))}. Restano <strong>{eur(Math.max(0, l.amount - moved(tx)))}</strong> su {app.mainPocket.name} nel Surplus.</p>
+              <Button variant="ghost" onclick={() => app.togglePlanTransfer(l, app.today)}>Annulla l'acquisto</Button>
+            {:else}
+              {@const b = shareBuy(l)}
+              <div class="balances">
+                <TextField label="Prezzo di una quota" inputmode="decimal" placeholder="128,00" value={priceText(l.recurringId)} oninput={(e) => (priceInputs[l.recurringId] = e.currentTarget.value)} error={priceError(l.recurringId)} />
+                <TextField label="Totale pagato" inputmode="decimal" placeholder={b.cost ? formatCents(b.cost, { symbol: false }) : ''} value={costInputs[l.recurringId] ?? ''} oninput={(e) => (costInputs[l.recurringId] = e.currentTarget.value)} error={costError(l.recurringId)} />
+              </div>
+              {#if b.price > 0}
+                <p class="c-2 small">
+                  {b.shares} {b.shares === 1 ? 'quota' : 'quote'} × {eur(b.price)}{b.total !== b.cost ? `, costo effettivo ${eur(b.total)}` : ` = ${eur(b.cost)}`}:
+                  restano <strong>{eur(Math.max(0, l.amount - b.total))}</strong> su {app.mainPocket.name} nel Surplus.
+                </p>
+                <Button variant="secondary" block disabled={b.shares <= 0 || b.total <= 0} onclick={() => app.buyPlanShares(l, b.shares, b.price, b.total, app.today)}>
+                  Ho comprato {b.shares} {b.shares === 1 ? 'quota' : 'quote'} ({eur(b.total)})
+                </Button>
+              {:else}
+                <p class="c-3 small">"Totale pagato" serve solo se è diverso da quote × prezzo (es. commissioni).</p>
+              {/if}
+            {/if}
+          </div>
+        {/each}
+      </Card>
+    {/if}
+
+    {#if otherLines.length}
       <Card title="Da spostare su Risparmi">
-        {#each plan.others as l (l.recurringId)}
+        {#each otherLines as l (l.recurringId)}
           {@render check(l)}
         {/each}
       </Card>
@@ -331,7 +389,7 @@
   <button class="surplus-card" onclick={() => router.go('/surplus')}>
     <span class="grow">
       <span class="lname">Surplus su {app.mainPocket?.name}</span>
-      <span class="c-3 small block">Oltre il cuscinetto di {eur(surplus.cushion)} · ETF investibili {eur(surplus.etf)}</span>
+      <span class="c-3 small block">Oltre il cuscinetto di {eur(surplus.cushion)} · fondo bollette {eur(surplus.bills)} · ETF {eur(surplus.etf)}</span>
     </span>
     <Amount cents={surplus.total} />
     <ChevronRight size={18} class="chev" />
@@ -477,6 +535,15 @@
   .block {
     display: block;
     font-weight: var(--fw-regular);
+  }
+  .share + .share {
+    margin-top: var(--sp-3);
+    padding-top: var(--sp-3);
+    border-top: 1px solid var(--hairline);
+  }
+  .share {
+    display: grid;
+    gap: var(--sp-2);
   }
   .locked {
     display: flex;

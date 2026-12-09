@@ -66,14 +66,15 @@
       <div class="row"><span class="c-2">Saldo totale {main.name}</span><Amount cents={s.balance} /></div>
       <div class="row"><span class="c-2"><span class="op">−</span>Cuscinetto liquido intoccabile</span><Amount cents={s.cushion} /></div>
       <div class="row total"><span><span class="op">=</span>Surplus disponibile</span><Amount cents={s.total} size="lg" /></div>
+      <div class="row bills"><span>di cui Fondo bollette</span><Amount cents={s.bills} /></div>
       <p class="c-3 small">Un contenitore unico: avanzi delle bollette, resti degli acquisti ETF a quote intere ed eccedenze degli stipendi.</p>
     </section>
 
     <Card title="Scomposizione del surplus">
       <div class="part">
-        <div class="row"><span class="lname">1. Avanzo bollette</span><Amount cents={s.bills} /></div>
+        <div class="row"><span class="lname">1. Fondo bollette</span><Amount cents={s.bills} /></div>
         <p class="c-3 small">
-          Budget di {eur(budget)} a bimestre confrontato con le bollette pagate da {main.name}. Resta liquido su {main.name}, oltre il cuscinetto, come margine tecnico per i bimestri futuri.
+          Budget di {eur(budget)} a bimestre confrontato con le bollette pagate da {main.name}. Il resto delle bollette resta su {main.name}, insieme al saldo, come fondo per i bimestri futuri.
         </p>
         {#if s.billRows.length}
           <ul class="mini">
@@ -94,7 +95,7 @@
             Non risultano versamenti sul fondo pensione nel {s.year - 1}: scrivi qui sotto, nello storico, quanto hai versato.
           {:else if s.prev.manual === undefined && s.prev.extra > 0}
             Avendo versato l'anno scorso {eur(s.prev.ordinary)} più il rimborso IRPEF di {eur(s.prev.extra)} percepito nel corso dell'anno (totale {eur(s.prev.paid)}),
-            il {pct} da reinvestire entro il 23 dicembre è pari a {eur(s.quota)}: il restante Surplus (escluso l'avanzo bollette) è interamente utilizzabile per acquistare quote ETF.
+            il {pct} da reinvestire entro il 23 dicembre è pari a {eur(s.quota)}: il restante Surplus (escluso il fondo bollette) è interamente utilizzabile per acquistare quote ETF.
           {:else}
             Avendo versato nell'anno solare precedente {eur(s.prev.paid)} sul Fondo Pensione, il {pct} di rimborso IRPEF stimato è pari a {eur(s.quota)}:
             questa quota del tuo Surplus attuale è riservata al versamento aggiuntivo del 23 dicembre{pensionPocket ? ` su ${pensionPocket.name}` : ''}.
@@ -111,7 +112,7 @@
       <div class="part">
         <div class="row"><span class="lname">3. Surplus netto investibile (ETF)</span><Amount cents={s.etf} /></div>
         <p class="c-3 small">
-          Surplus − avanzo bollette − quota fondo pensione. Comprende le eccedenze degli stipendi e i resti mensili del piano ETF non spesi per quote intere.
+          Surplus − fondo bollette − quota fondo pensione. Comprende le eccedenze degli stipendi e i resti mensili del PAC non spesi per quote intere.
           Il 23 dicembre si comprano il massimo di quote intere{etfPocket ? ` su ${etfPocket.name}` : ''}.
         </p>
       </div>
@@ -152,7 +153,7 @@
           <span class="dot">{#if step1ok}<Check size={14} strokeWidth={3} />{:else}1{/if}</span>
           <div class="grow">
             <p class="lname">Su {main.name} restano {eur(keepOnMain)}</p>
-            <p class="c-3 small">Cuscinetto {eur(s.cushion)} + avanzo bollette {eur(s.bills)}. Saldo di oggi {eur(s.balance)}.</p>
+            <p class="c-3 small">Cuscinetto {eur(s.cushion)} + fondo bollette {eur(s.bills)}. Saldo di oggi {eur(s.balance)}.</p>
             {#if !step1ok}<p class="warn small"><TriangleAlert size={14} /> Il saldo è sotto: niente versamenti né acquisti finché non torna sopra.</p>{/if}
           </div>
         </li>
@@ -248,6 +249,14 @@
     color: var(--positive);
     font-weight: var(--fw-bold);
     align-items: center;
+  }
+  .row.bills {
+    padding: 2px var(--sp-2);
+    margin: 0 calc(-1 * var(--sp-2));
+    border-radius: var(--r-sm, 8px);
+    background: var(--accent-soft, var(--surface-2));
+    color: var(--accent-ink);
+    font-weight: var(--fw-medium);
   }
   .op {
     display: inline-block;

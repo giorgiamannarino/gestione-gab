@@ -470,7 +470,8 @@ class AppStore {
       .filter(
         (t) =>
           t.kind === 'transfer' &&
-          !t.autoKey?.startsWith('plan:') &&
+          // Le spunte e i versamenti della chiusura di dicembre non sono giroconti fatti a mano.
+          !/^(plan|pension-pay|etf-buy):/.test(t.autoKey ?? '') &&
           t.date >= this.period.start &&
           t.date <= this.period.end &&
           t.legs.some((l) => l.pocketId === line.fromPocketId && l.amount < 0) &&
@@ -603,9 +604,33 @@ class AppStore {
   /** Giorno del bonifico verso Revolut nel periodo (es. il 23 anche se lo stipendio arriva il 15). */
   get revolutDate(): string | null {
     const day = this.data.settings.revolutDay;
-    if (!day) return null;
+    return day ? this.dayInPeriod(day) : null;
+  }
+
+  /** La data del periodo in corso con quel giorno del mese (null se il periodo non lo contiene). */
+  dayInPeriod(day: number): string | null {
     for (let d = this.period.start; d <= this.period.end; d = addDays(d, 1)) if (Number(d.slice(8)) === day) return d;
     return null;
+  }
+
+  /** Acquisti a quote intere del periodo (es. PAC): giorno dell'acquisto e se è già segnato. */
+  get shareBuys() {
+    if (!this.salaryTx) return [];
+    return this.planFor(0)
+      .others.filter((l) => l.buyDay)
+      .map((line) => ({ line, date: this.dayInPeriod(line.buyDay!) ?? this.period.end, tx: this.txByKey(`plan:${line.recurringId}:${this.period.key}`) }));
+  }
+
+  /**
+   * Acquisto a quote intere di una voce del piano: si sposta il costo vero, la differenza dal
+   * budget resta sul conto principale e finisce nel Surplus.
+   */
+  async buyPlanShares(line: PlanLine, shares: number, price: number, total: number, date: string): Promise<void> {
+    const key = `plan:${line.recurringId}:${this.period.key}`;
+    if (!line.toPocketId || shares <= 0 || total <= 0 || this.txByKey(key)) return;
+    if (this.data.settings.etfPrice !== price) await saveSettings(this.db!, { ...($state.snapshot(this.data.settings) as Settings), etfPrice: price });
+    const desc = `${line.name}: ${shares} ${shares === 1 ? 'quota' : 'quote'} × ${formatCents(price)}`;
+    await this.saveEntry({ kind: 'transfer', date, amount: total, fromPocketId: line.fromPocketId, splits: [{ pocketId: line.toPocketId, amount: total }], description: desc, categoryId: 'sys-transfer', source: 'plan', autoKey: key });
   }
 
   /** Prima del giorno del bonifico la checklist Revolut è bloccata. */

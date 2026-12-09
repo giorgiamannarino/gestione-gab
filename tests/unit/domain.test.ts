@@ -436,6 +436,17 @@ describe('statistiche', () => {
 });
 
 describe('surplus del conto principale', () => {
+  it("PAC a quote intere: mai automatico, l'importo resta il budget del mese", () => {
+    const rec = recurring.map((r) => (r.id === 'p' ? { ...r, buyDay: 20 } : r));
+    const base = buildPlan({ salary: 234500, recurring, pockets, mainPocketId: 'main', safetyMargin: 0, leftover: 0 });
+    const p = buildPlan({ salary: 234500, recurring: rec, pockets, mainPocketId: 'main', safetyMargin: 0, leftover: 0 });
+    expect(p.auto.map((l) => l.recurringId)).not.toContain('p');
+    expect(p.others.find((l) => l.recurringId === 'p')).toMatchObject({ amount: 10000, buyDay: 20 });
+    expect(p.saveable).toBe(base.saveable);
+    // 300 € di budget, quota da 128 €: 2 quote, 44 € restano sul conto.
+    expect(wholeShares(30000, 12800)).toEqual({ shares: 2, cost: 25600, rest: 4400 });
+  });
+
   it('cuscinetto 5.000 su un saldo di 7.000 → surplus 2.000', () => {
     expect(surplusBreakdown({ balance: 700000, cushion: 500000, billLeftover: 0, pensionDue: 0 })).toMatchObject({ total: 200000, etf: 200000 });
     expect(surplusBreakdown({ balance: 400000, cushion: 500000, billLeftover: 2000, pensionDue: 39600 })).toMatchObject({ total: 0, bills: 0, pension: 0, etf: 0 });

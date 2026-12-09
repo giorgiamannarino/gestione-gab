@@ -127,7 +127,7 @@
   }
 
   // ── Spese fisse ──
-  let recEdit = $state<(Recurring & { amountText: string; extraText: string; capText: string }) | null>(null);
+  let recEdit = $state<(Recurring & { amountText: string; extraText: string; capText: string; buyDayText: string }) | null>(null);
   let recTried = $state(false);
   const recKinds = { debit: 'Addebito', allocation: 'Spostamento', budget: 'Budget' } as const;
   function editRecurring(r?: Recurring) {
@@ -137,13 +137,14 @@
       amountText: base.amount ? formatCents(base.amount, { symbol: false }) : '',
       extraText: formatCents(base.reserveExtra ?? DEFAULT_RESERVE_EXTRA, { symbol: false }),
       capText: base.cap === undefined ? '' : formatCents(base.cap, { symbol: false }),
+      buyDayText: base.buyDay ? String(base.buyDay) : '',
     };
     recTried = false;
   }
   // Gli errori compaiono mentre si scrive, o su tutti i campi dopo aver provato a salvare.
   const shown = (text: string, error: string, tried: boolean) => (text.trim() || tried ? error : '');
   const recErrors = $derived.by(() => {
-    if (!recEdit) return { name: '', amount: '', extra: '', day: '', cap: '' };
+    if (!recEdit) return { name: '', amount: '', extra: '', day: '', cap: '', buyDay: '' };
     const extraUsed = recEdit.kind === 'allocation' && recEdit.mode === 'reserve';
     return {
       name: recEdit.name.trim() ? '' : 'Scrivi il nome.',
@@ -151,6 +152,8 @@
       extra: extraUsed ? euroInputError(recEdit.extraText, { allowZero: true }) : '',
       // Vuoto = nessun tetto.
       cap: recEdit.kind === 'allocation' ? euroInputError(recEdit.capText, { optional: true }) : '',
+      // Vuoto = importo fisso.
+      buyDay: recEdit.kind === 'allocation' && recEdit.buyDayText.trim() && !(/^\d{1,2}$/.test(recEdit.buyDayText.trim()) && Number(recEdit.buyDayText) >= 1 && Number(recEdit.buyDayText) <= 31) ? 'Scrivi un giorno da 1 a 31, o lascia vuoto.' : '',
       day: recEdit.kind === 'debit' && recEdit.day !== undefined && !(Number.isInteger(recEdit.day) && recEdit.day >= 1 && recEdit.day <= 31) ? 'Scrivi un giorno da 1 a 31.' : '',
     };
   });
@@ -158,11 +161,12 @@
     if (!recEdit) return;
     recTried = true;
     if (Object.values(recErrors).some(Boolean)) return;
-    const { amountText, extraText, capText, ...r } = recEdit;
+    const { amountText, extraText, capText, buyDayText, ...r } = recEdit;
     const amount = r.amountFromDebits ? 0 : (parseEuroInput(amountText) ?? 0);
     const reserveExtra = r.kind === 'allocation' && r.mode === 'reserve' ? (parseEuroInput(extraText) ?? undefined) : r.reserveExtra;
     const cap = r.kind === 'allocation' ? (parseEuroInput(capText) ?? undefined) : undefined;
-    await app.put('recurring', { ...r, name: r.name.trim(), amount, reserveExtra, cap, day: r.kind === 'debit' ? r.day : undefined, toPocketId: r.kind === 'budget' ? undefined : r.toPocketId, categoryId: r.kind === 'debit' && r.toPocketId ? undefined : r.categoryId });
+    const buyDay = r.kind === 'allocation' && buyDayText.trim() ? Number(buyDayText) : undefined;
+    await app.put('recurring', { ...r, name: r.name.trim(), amount, reserveExtra, cap, buyDay, day: r.kind === 'debit' ? r.day : undefined, toPocketId: r.kind === 'budget' ? undefined : r.toPocketId, categoryId: r.kind === 'debit' && r.toPocketId ? undefined : r.categoryId });
     recEdit = null;
     showToast('Voce salvata', { tone: 'success' });
   }
@@ -449,7 +453,7 @@
           {#each rs as r (r.id)}
             <ListRow
               title={r.name}
-              subtitle={[k === 'allocation' ? `${pocketName(r.fromPocketId)} → ${pocketName(r.toPocketId)}` : pocketName(r.fromPocketId), r.day ? `giorno ${r.day}` : '', r.cap !== undefined ? `tetto ${formatCents(r.cap)}` : '', r.auto ? 'automatico' : '', r.active ? '' : 'disattivato'].filter(Boolean).join(' · ')}
+              subtitle={[k === 'allocation' ? `${pocketName(r.fromPocketId)} → ${pocketName(r.toPocketId)}` : pocketName(r.fromPocketId), r.day ? `giorno ${r.day}` : '', r.cap !== undefined ? `tetto ${formatCents(r.cap)}` : '', r.buyDay ? `quote il ${r.buyDay}` : '', r.auto && !r.buyDay ? 'automatico' : '', r.active ? '' : 'disattivato'].filter(Boolean).join(' · ')}
               onclick={() => editRecurring(r)}
             >
               {#snippet trailing()}
@@ -486,7 +490,7 @@
         <TextField label="Giorno dello stipendio" inputmode="numeric" bind:value={salaryDay} error={genErrors.day} hint="Il periodo va da questo giorno al giorno prima del mese dopo." />
         <TextField label="Margine rata bollette da lasciare su {app.mainPocket?.name ?? 'conto principale'}" inputmode="decimal" bind:value={margin} error={genErrors.margin} hint="Quota fissa per gli addebiti diretti SDD (es. bollette ENI): resta sempre sul conto e non entra nell'eccedenza." />
         <TextField label="Cuscinetto liquido intoccabile su {app.mainPocket?.name ?? 'conto principale'}" inputmode="decimal" bind:value={cushion} error={genErrors.cushion} hint="Riserva permanente: quello che c'è oltre è il Surplus." />
-        <TextField label="Budget bollette a bimestre" inputmode="decimal" bind:value={billBudget} error={genErrors.billBudget} hint="Confrontato con le bollette reali: la differenza è l'avanzo bollette del Surplus." />
+        <TextField label="Budget bollette a bimestre" inputmode="decimal" bind:value={billBudget} error={genErrors.billBudget} hint="Confrontato con le bollette reali: la differenza resta sul conto come fondo bollette." />
         <TextField label="Giorno del bonifico verso Revolut (facoltativo)" inputmode="numeric" bind:value={revolutDay} error={genErrors.revolutDay} hint="Es. 23: fino a quel giorno la checklist Revolut resta bloccata, anche se lo stipendio arriva prima." />
         <p class="flabel">Quote ETF della chiusura del 23 dicembre, su</p>
         <div class="chips">
@@ -650,6 +654,14 @@
           bind:value={recEdit.capText}
           error={shown(recEdit.capText, recErrors.cap, recTried)}
           hint="L'importo diventa la rata massima: quanto manca al tetto si divide nel minor numero di rate uguali (mancano 180 → 2 da 90). A tetto raggiunto si sospende."
+        />
+        <TextField
+          label="Acquisto a quote intere: giorno del mese (facoltativo)"
+          inputmode="numeric"
+          placeholder="es. 20"
+          bind:value={recEdit.buyDayText}
+          error={shown(recEdit.buyDayText, recErrors.buyDay, recTried)}
+          hint="Per il PAC: l'importo diventa il budget massimo. Quel giorno segni quanto sono costate le quote e la differenza resta su {app.mainPocket?.name ?? 'conto principale'} nel Surplus."
         />
       {/if}
       {#if recEdit.kind === 'debit'}

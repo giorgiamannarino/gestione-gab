@@ -79,11 +79,12 @@
     <p><strong>Eccedenza</strong> = stipendio − (versamenti nei pocket + uscite fisse + la parte del margine rata bollette{st.safetyMargin ? ` (${eur(st.safetyMargin)})` : ''} non già coperta). Il <strong>margine rata bollette</strong> resta sempre su {main} per gli addebiti diretti SDD (es. bollette ENI).</p>
     <p>L'eccedenza resta su {main}. Tutto quello che c'è su {main} oltre il <strong>cuscinetto liquido intoccabile</strong> ({eur(app.cushion)}) è il <strong>Surplus</strong>: avanzi delle bollette, resti del piano ETF a quote intere, eccedenze degli stipendi. Toccandolo (dalla pagina di {main} o dal Piano) si scompone in tre parti:</p>
     <ul>
-      <li><strong>Avanzo bollette</strong>: budget a bimestre (100 €/mese) meno le bollette pagate da {main}; resta su {main} come margine tecnico.</li>
+      <li><strong>Fondo bollette</strong>: budget a bimestre (100 €/mese) meno le bollette pagate da {main}. Il resto rimane su {main} insieme al saldo, evidenziato come fondo bollette.</li>
       <li><strong>Quota fondo pensione</strong>: il 33% di quanto versato sul fondo pensione nell'anno solare precedente (il rimborso IRPEF stimato), da versare entro il 23 dicembre. 1.200 € → 396 €; l'anno dopo 1.596 € → 526,68 €.</li>
       <li><strong>Netto investibile</strong>: il resto, per comprare il massimo di quote intere ETF il 23 dicembre.</li>
     </ul>
-    <p>La <strong>chiusura del 23 dicembre</strong> ha tre passi: controllo che su {main} restino cuscinetto + avanzo bollette, bonifico della quota sul fondo pensione, acquisto delle quote intere ETF.</p>
+    <p>Il <strong>PAC a quote intere</strong>: in Impostazioni → Spese fisse, sullo spostamento del PAC, scrivi il giorno dell'acquisto. L'importo (es. 300 €) diventa il budget massimo e non si sposta più in automatico: quel giorno la Home te lo ricorda, nel Piano scrivi il prezzo di una quota (es. 128 € → 2 quote, 256 €) e si sposta solo il costo vero. La differenza (44 €) resta su {main} e finisce nel Surplus.</p>
+    <p>La <strong>chiusura del 23 dicembre</strong> ha tre passi: controllo che su {main} restino cuscinetto + fondo bollette, bonifico della quota sul fondo pensione, acquisto delle quote intere ETF.</p>
     <p>Quello che era rimasto su {main} prima dello stipendio conta per il margine: con margine 50 € e 20 € rimasti, dallo stipendio se ne tengono solo 30. Se ne erano rimasti 60, 50 restano come margine e i 10 in più li puoi aggiungere al risparmio ({reserve}).</p>
     <p>Abbonamenti: l'importo si calcola da solo sommando gli addebiti del pocket più i loro arrotondamenti, così non va mai in rosso.</p>
   </details>
