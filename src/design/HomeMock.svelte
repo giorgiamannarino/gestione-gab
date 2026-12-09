@@ -29,26 +29,26 @@
   } from '@lucide/svelte';
   import { amountParts, formatCents } from '../lib/domain/money';
 
-  const intesa = 120430;
-  const benzina = { used: 5200, budget: 9000 };
-  const generali = { risparmi: 611000, bollette: 20000, prossima: 19000 };
+  const banca = 87650;
+  const benzina = { used: 4100, budget: 8000 };
+  const deposito = { risparmi: 450000, bollette: 15000, prossima: 14000 };
   const investimenti = [
-    { name: 'Fondo Pensione', color: '--c-invest', value: 320000, trend: [0.5, 0.56, 0.61, 0.66, 0.74, 0.8, 0.86, 0.93, 1] },
-    { name: 'Piano Accumulo', color: '--c-generali', value: 380000, trend: [0.44, 0.52, 0.5, 0.63, 0.7, 0.69, 0.81, 0.9, 1] },
+    { name: 'Fondo Pensione', color: '--c-invest', value: 250000, trend: [0.5, 0.56, 0.61, 0.66, 0.74, 0.8, 0.86, 0.93, 1] },
+    { name: 'Piano Accumulo', color: '--c-deposito', value: 300000, trend: [0.44, 0.52, 0.5, 0.63, 0.7, 0.69, 0.81, 0.9, 1] },
   ];
   const revolut = [
-    { name: 'Personale', icon: Sparkles, color: '--c-pers', value: 28650 },
-    { name: 'Casetta', icon: Sofa, color: '--c-casa', value: 21480 },
-    { name: 'Amoretti', icon: Heart, color: '--c-amo', value: 9500 },
-    { name: 'Auto', icon: Car, color: '--c-auto', value: 45000 },
-    { name: 'Abbonamenti', icon: Repeat, color: '--c-abb', value: 4120 },
+    { name: 'Personale', icon: Sparkles, color: '--c-pers', value: 19000 },
+    { name: 'Casa', icon: Sofa, color: '--c-casa', value: 15000 },
+    { name: 'Coppia', icon: Heart, color: '--c-coppia', value: 7000 },
+    { name: 'Auto', icon: Car, color: '--c-auto', value: 30000 },
+    { name: 'Abbonamenti', icon: Repeat, color: '--c-abb', value: 3500 },
   ];
-  const savings = { value: 2460, period: 340 };
+  const savings = { value: 1800, period: 250 };
 
-  const totGenerali = generali.risparmi + generali.bollette;
+  const totDeposito = deposito.risparmi + deposito.bollette;
   const totInvest = investimenti.reduce((s, p) => s + p.value, 0);
   const totRevolut = revolut.reduce((s, p) => s + p.value, 0) + savings.value;
-  const patrimonio = intesa + totGenerali + totInvest + totRevolut;
+  const patrimonio = banca + totDeposito + totInvest + totRevolut;
   const hero = amountParts(patrimonio);
 
   const benzinaLeft = benzina.budget - benzina.used;
@@ -101,15 +101,15 @@
       <ChevronRight size={16} strokeWidth={1.75} />
     </button>
 
-    <!-- Intesa -->
+    <!-- Banca -->
     <section class="card">
       <div class="row">
-        <span class="tile" style="--c: var(--c-intesa)"><Landmark size={18} strokeWidth={1.75} /></span>
+        <span class="tile" style="--c: var(--c-banca)"><Landmark size={18} strokeWidth={1.75} /></span>
         <div class="row-text">
-          <p class="row-title">Intesa</p>
+          <p class="row-title">Banca</p>
           <p class="row-sub">Conto principale</p>
         </div>
-        <p class="row-amount">{eur(intesa)}</p>
+        <p class="row-amount">{eur(banca)}</p>
       </div>
       <div class="budget">
         <div class="budget-head">
@@ -117,29 +117,29 @@
           <span class="budget-value"><strong>{eur(benzinaLeft)}</strong> rimasti di {eur(benzina.budget)}</span>
         </div>
         <div class="bar" role="progressbar" aria-valuenow={benzinaPct} aria-valuemin={0} aria-valuemax={100} aria-label="Budget benzina usato">
-          <span style="width: {benzinaPct}%; --c: var(--c-intesa)"></span>
+          <span style="width: {benzinaPct}%; --c: var(--c-banca)"></span>
         </div>
       </div>
     </section>
 
-    <!-- Generali -->
+    <!-- Deposito -->
     <section class="card">
       <div class="card-head">
-        <p class="card-title">Generali</p>
-        <p class="card-total">{eur(totGenerali)}</p>
+        <p class="card-title">Deposito</p>
+        <p class="card-total">{eur(totDeposito)}</p>
       </div>
       <div class="row">
-        <span class="tile" style="--c: var(--c-generali)"><PiggyBank size={18} strokeWidth={1.75} /></span>
+        <span class="tile" style="--c: var(--c-deposito)"><PiggyBank size={18} strokeWidth={1.75} /></span>
         <div class="row-text"><p class="row-title">Risparmi</p></div>
-        <p class="row-amount">{eur(generali.risparmi)}</p>
+        <p class="row-amount">{eur(deposito.risparmi)}</p>
       </div>
       <div class="row">
-        <span class="tile" style="--c: var(--c-generali)"><Zap size={18} strokeWidth={1.75} /></span>
+        <span class="tile" style="--c: var(--c-deposito)"><Zap size={18} strokeWidth={1.75} /></span>
         <div class="row-text">
           <p class="row-title">Fondo bollette</p>
           <p class="row-sub ok"><Check size={13} strokeWidth={2.25} /> Copre la bolletta di ottobre</p>
         </div>
-        <p class="row-amount">{eur(generali.bollette)}</p>
+        <p class="row-amount">{eur(deposito.bollette)}</p>
       </div>
     </section>
 

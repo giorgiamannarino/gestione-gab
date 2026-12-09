@@ -1,5 +1,5 @@
 /**
- * Surplus del conto principale (Fineco): tutto quello che c'è oltre il cuscinetto intoccabile.
+ * Surplus del conto principale: tutto quello che c'è oltre il cuscinetto intoccabile.
  * È un contenitore unico (avanzi delle bollette, resti degli ETF a quote intere, eccedenze degli
  * stipendi) che si scompone in avanzo bollette, quota per il fondo pensione e netto investibile.
  */
@@ -45,7 +45,7 @@ export interface SurplusBreakdown {
   cushion: Cents;
   /** Saldo − cuscinetto (mai negativo). */
   total: Cents;
-  /** Avanzo bollette: resta su Fineco come margine tecnico. */
+  /** Avanzo bollette: resta sul conto principale come fondo bollette. */
   bills: Cents;
   /** Quota riservata al versamento aggiuntivo sul fondo pensione. */
   pension: Cents;

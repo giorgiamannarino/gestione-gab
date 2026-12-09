@@ -31,7 +31,7 @@
   ];
 
   const swatches = ['--bg', '--surface', '--text', '--accent'];
-  const pocketSwatches = ['--c-intesa', '--c-generali', '--c-invest', '--c-pers', '--c-casa', '--c-amo', '--c-auto', '--c-savings'];
+  const pocketSwatches = ['--c-banca', '--c-deposito', '--c-invest', '--c-pers', '--c-casa', '--c-coppia', '--c-auto', '--c-savings'];
 
   let mode = $state<Mode>('entrambi');
   const themes = $derived(mode === 'entrambi' ? ['light', 'dark'] : mode === 'chiaro' ? ['light'] : ['dark']);
